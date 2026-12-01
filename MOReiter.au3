@@ -617,7 +617,10 @@ Func TastenHook($nCode, $wParam, $lParam)
 				DllCall("user32.dll", "none", "keybd_event", "byte", $vk, "byte", $kb.scanCode, "dword", BitAND($kb.flags, 1), "ulong_ptr", $Kennung)
 				Return 1
 			EndIf
-			If FolgeBeginn($vk) And $gBEZeit > 0 And $ruhe >= $gBEVorPause And $gLaeuft = "" And $gAufgabe = "" And OhneModifier() And KarteiFokus() Then
+			; nicht, solange nach Strg+Alt+B bzw. Strg+Alt+M die zweite Taste erwartet wird (sonst finge die Folge
+			; m, ae das kleine m von Strg+Alt+B, m ab; mit Umschalt ging es, weil die Folge nur ohne Modifier greift)
+			If Not ($gBWarten And TimerDiff($gBWarten) < $MetWartenMs) And Not ($gMetWarten And TimerDiff($gMetWarten) < $MetWartenMs) _
+					And FolgeBeginn($vk) And $gBEZeit > 0 And $ruhe >= $gBEVorPause And $gLaeuft = "" And $gAufgabe = "" And OhneModifier() And KarteiFokus() Then
 				If Not StringInStr($gUnten, "," & $vk & ",") Then $gUnten &= "," & $vk & ","
 				$gBEScan = $kb.scanCode
 				$gBEOffen = TimerInit()
