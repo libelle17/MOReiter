@@ -216,6 +216,11 @@ Die Arbeit auf den Webseiten machen kleine Benutzerskripte im Firefox-Add-on Tam
 5. **Patientenlaufzettel** (nur mit Dateilese): Beim ersten Klick auf einen MOReiter-Link fragt der Browser, ob er
    MOReiter öffnen darf: dauerhaft erlauben (in Firefox „Immer erlauben“ anhaken und „Link öffnen“).
 
+Meldet sich ein schon installiertes Benutzerskript später nicht innerhalb von 15 s (`Antwortzeit=` im
+Portalabschnitt), öffnet MOReiter nicht mehr gleich die Installationsseite, sondern fragt: **Ja** = nochmal
+versuchen, **Nein** = Skript neu installieren, **Abbrechen**. Meist ist dann Firefox ausgelastet: in
+`about:processes` den hängenden Tab schließen oder Firefox neu starten.
+
 ## Einstellungen
 
 MOReiter liest drei Dateien gleichen Aufbaus, die erste, die einen Wert nennt, gilt:

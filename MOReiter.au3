@@ -6806,12 +6806,43 @@ Func Portal($s)
 	EndIf
 	Local $r = PortalAuftrag($s, $portal, $nach, $vor, $geb)
 	If Not @extended Then Return $r
-	; keine Antwort, obwohl Tampermonkey da ist: das Skript fehlt (oder ist abgeschaltet)
-	If Not TampermonkeyDa() And Not AddOnEinrichten() Then Return False
-	If Not SkriptEinrichten($s) Then Return False
+	; keine Antwort: fehlt Tampermonkey, gleich einrichten; ist es da, liegt es meist an einem ausgelasteten
+	; Firefox oder einer langsamen Seite, nicht am Skript: erst fragen statt sofort die Installationsseite
+	; zu oeffnen (1.12.26: ein festgefahrener Firefox-Tab fuehrte sonst jedes Mal zur Installationsseite)
+	If Not TampermonkeyDa() Then
+		If Not AddOnEinrichten() Then Return False
+		If Not SkriptEinrichten($s) Then Return False
+	Else
+		Local $wahl = KeineAntwortWahl($s)
+		If $wahl = 2 Then Return False
+		If $wahl = 7 And Not SkriptEinrichten($s) Then Return False
+	EndIf
 	$r = PortalAuftrag($s, $portal, $nach, $vor, $geb)
-	If @extended Then Return Meldung("Keine Antwort vom Benutzerskript ""MOReiter " & $s & """: in Tampermonkey eingeschaltet?")
+	If @extended Then Return Meldung("Keine Antwort vom Benutzerskript ""MOReiter " & $s & """: in Tampermonkey eingeschaltet? " & _
+			"Ist Firefox ausgelastet (about:processes)?")
 	Return $r
+EndFunc
+
+; Rueckfrage, wenn das Benutzerskript innerhalb von [Portal] Antwortzeit= nicht geantwortet hat, obwohl
+; Tampermonkey eingeschaltet ist; liefert 6 = nochmal versuchen, 7 = Skript neu installieren, 2 = abbrechen
+; Aufruf in: Portal
+Func KeineAntwortWahl($s)
+	ToolTip("")
+	Protokoll($s & ": keine Antwort vom Benutzerskript innerhalb von " & PortalAntwortzeit($s) & " ms")
+	; ohne Fenster (Kommandozeilenaufruf mit Konsole): nicht installieren, einmal nochmal versuchen
+	If $CmdLine[0] > 0 And $CmdLine[1] <> "Neustart" And Not $gLink Then Return 6
+	Return MsgBox(3 + 48 + 262144, "MOReiter - " & $s, "Das Benutzerskript ""MOReiter " & $s & """ hat sich nicht gemeldet." & @CRLF & @CRLF & _
+			"Meist ist Firefox ausgelastet oder die Seite l" & ChrW(228) & "dt noch (Firefox: about:processes zeigt einen " & _
+			"h" & ChrW(228) & "ngenden Tab; ggf. Firefox neu starten)." & @CRLF & @CRLF & _
+			"Ja: nochmal versuchen" & @CRLF & _
+			"Nein: Skript in Tampermonkey neu installieren" & @CRLF & _
+			"Abbrechen: nichts tun")
+EndFunc
+
+; ms, die auf die erste Meldung des Benutzerskripts gewartet wird: [Portal] Antwortzeit=, sonst 15000
+Func PortalAntwortzeit($s)
+	Local $ms = Int(Einst($s, "Antwortzeit", "15000"))
+	Return ($ms > 0) ? $ms : 15000
 EndFunc
 
 ; Download-Ordner des Benutzers (Shell-Ordner "Downloads", sonst %USERPROFILE%\Downloads)
@@ -7102,7 +7133,7 @@ Func PortalAuftrag($s, $portal, $nach, $vor, $geb)
 	; $gemeldet: das Skript hat sich mindestens einmal gemeldet; laeuft danach die Zeit ab, fehlt es nicht
 	Local $tippen = 0, $gemeldet = False, $enter = 0, $liste = 0, $selbst = False, $zeitraum = ""
 	While TimerDiff($t) < $max
-		Local $warte = ($z = "") ? 15000 : $max - TimerDiff($t)
+		Local $warte = ($z = "") ? PortalAntwortzeit($s) : $max - TimerDiff($t)
 		; "passworttippen" bleibt stehen, wenn das Zeichen nicht im Feld ankam: nach 3 s noch einmal
 		If $z = "passworttippen" Then $warte = 3000
 		If $z = "enter" Then $warte = 6000
