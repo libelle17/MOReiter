@@ -7073,13 +7073,17 @@ Func DownloadGeaendert($dl)
 EndFunc
 
 ; {1} ... {9} in $text: Klammern des regulaeren Ausdrucks $muster (aus Datei=) im Dateinamen $f, ohne Zeichen, die
-; in Dateinamen nicht erlaubt sind
+; in Dateinamen nicht erlaubt sind; {k:Text} wird zu Text, wenn die Klammer k etwas enthaelt, sonst zu nichts
+; (z.B. "Labor{1: kumulativ}" mit einer Klammer, die nur bei Kumulativbefunden "Kumulativ" faengt)
 Func DateiKlammern($text, $f, $muster)
 	If Not StringInStr($text, "{") Then Return $text
 	Local $gr = StringRegExp($f, $muster, 1)
 	If @error Then Return $text
-	For $k = 0 To UBound($gr) - 1
-		If $k < 9 Then $text = StringReplace($text, "{" & ($k + 1) & "}", StringRegExpReplace($gr[$k], "[\\/:*?""<>|]+", ""))
+	For $k = 1 To 9
+		; nicht beteiligte Klammern am Ende fehlen im Ergebnis: dann leer
+		Local $w = ($k <= UBound($gr)) ? StringRegExpReplace($gr[$k - 1], "[\\/:*?""<>|]+", "") : ""
+		$text = StringRegExpReplace($text, "\{" & $k & ":([^}]*)\}", ($w = "") ? "" : "\1")
+		$text = StringReplace($text, "{" & $k & "}", $w)
 	Next
 	Return $text
 EndFunc

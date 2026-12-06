@@ -264,8 +264,8 @@ die Abfrage im selben Durchgang weiter. Ohne Internet ginge auch: in Tampermonke
 "Neues Skript erstellen" und den ganzen Inhalt von MOReiter-Labor.user.js hineinkopieren.
 Das Skript wird nur auf Seiten von onlinebefunde.labor-staber.de aktiv und erledigt dort den Auftrag,
 den MOReiter hinter "#mor=" an die Adresse hängt.
-Einen danach heruntergeladenen Befund des Patienten verschiebt MOReiter nach [Labor] Ablage= (p:\) und
-benennt ihn wie die Zuckerberichte, z.B. "Muster, Anna, 01.02.1960, Labor 22.10.2026, erst. 26.10.2026.pdf".
+Einen danach heruntergeladenen Befund oder Kumulativbefund des Patienten verschiebt MOReiter nach
+[Labor] Ablage= (p:\) und benennt ihn wie die Zuckerberichte, z.B. "Muster, Anna, 01.02.1960, Labor 22.10.2026, erst. 26.10.2026.pdf".
 Von dort ordnet es ihn wie die Zuckerberichte ein (s. unten), mit dem Befunddatum als Quelldatum.
 
 
@@ -471,7 +471,9 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
               Ablage=, Datei=    heruntergeladene PDFs des Patienten verschieben (s. PROGRAMMAUFRUFE)
               Name=              dabei umbenennen ({vor}, {nach}, {geb} = Geburtsdatum, {von}, {bis} = Zeitraum
                                  des Berichts, {TT}, {MM}, {JJJJ} = heute), z.B. "{nach}, {vor}, {geb},
-                                 Glooko {von}-{bis}, erst. {TT}.{MM}.{JJJJ}.pdf"
+                                 Glooko {von}-{bis}, erst. {TT}.{MM}.{JJJJ}.pdf"; {1} ... {9} = Klammern
+                                 aus Datei=, {1:Text} = Text, wenn Klammer 1 etwas enthält (Labor: "Labor
+                                 kumulativ" für Kumulativbefunde)
 [LibreView], [Dexcom], [Glooko], [YourLoops], [EasyView]  wie [Labor] (EasyView ohne Datei=,
                                  dazu Speichern=, DruckWarten=); Dexcom zusätzlich SpeichernAuf=PC1,PC2 und Tage=
 [Aufrufe]     Strg+P=<Befehlszeile>   {pat} = "Nachname;Vorname;TT.MM.JJJJ" des Patienten
