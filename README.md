@@ -18,6 +18,8 @@ Bedienung, ganz ohne Datenbankzugriff:
 - Krankenblattfilter (Filter-Reiter links oder unten): Strg+Alt+1, 2, 3 … bzw. Ziffernblock,
 - Diagnose-Kurzwahl: Strg+Alt+1, 2, 3 … bzw. Ziffernblock,
 - Termine des Patienten zeigen, solange Strg+Alt+T gehalten wird – aus jedem Programm,
+- Sprungmenü (Strg+Alt+J): alle für den Patienten eingerichteten Ziele (Laufzettel, Arztbrief, Explorer, Portale …)
+  an der Maus, jedes mit seinem Buchstaben – in Medical Office, Tagesübersicht, Laufzettel, FreeCommander, Explorer,
 - Tagesübersicht: Strg+Alt+A hakt die offene Aufgabe ab, auf der der Tastaturcursor sitzt (blau markiert),
   Alt+Pfeil wechselt den Bereich, Alt+O drückt „Offene To-Dos“,
 - Karteikarte: Strg+Umsch+G blättert zu einem abgefragten Datum (liest die Liste mit der Texterkennung von Windows),
@@ -77,7 +79,12 @@ nach dessen Patientennummer (`[Dokumente] Dok=`, Vorgabe `p:\dok`, also z.B. `p:
 - abgerufene Laborbefunde und Zuckerberichte (Stufen 4 und 5) werden auf Wunsch in den Ordner des Patienten
   eingeordnet (`[Dokumente] Patientenordner=1`; ohne Patientennummer ein Ordner nach Name und Geburtsdatum),
 - Strg+Alt+Ü im FreeCommander oder Explorer erkennt am Ordner, zu welchem Patienten eine Datei gehört, und warnt,
-  wenn der Medikationsplan auf einen anderen Namen lautet.
+  wenn der Medikationsplan auf einen anderen Namen lautet,
+- im FreeCommander und im Explorer mit einem Patientenordner (auch in `p:\` mit einem markierten Bericht „Nachname,
+  Vorname, TT.MM.JJJJ, …“) springen dieselben Buchstaben wie in Medical Office mit Alt statt Strg zu den anderen
+  Programmen (Alt+M Medical Office, Alt+P Laufzettel, Alt+O Onlinebefunde, Alt+Umsch+L LibreView …), Strg+Alt+D zum
+  Explorer und Strg+Alt+J öffnet das Sprungmenü (s. Stufe 1); MOReiter stellt dafür den Fenstertitel des
+  FreeCommanders auf den ganzen Pfad (`MainWindowTitle=[path]`, abschaltbar mit `[Dokumente] FCPfadTitel=0`).
 
 ## 4. Labor über Online-Portal
 
@@ -88,9 +95,12 @@ Für Praxen, deren Labor die Befunde etwa auf onlinebefunde.labor-staber.de bere
 
 ## 5. Zuckerwerte aus den Portalen
 
-- Zuckerberichte aus LibreView, Dexcom Clarity, Glooko, YourLoops und EasyView (Strg+L, D, G, Y, E), Ablage und
-  Umbenennung der PDFs (den Berichtszeitraum für den Dateinamen liest `pdftotext.exe` aus dem PDF),
-- Strg+Z ruft alle Portale nach den Markierungen des Patienten in Medical Office ab (braucht den Datenbankzugriff).
+- Zuckerkurven in LibreView, Dexcom Clarity, Glooko, YourLoops und EasyView (Strg+L, D, G, Y, E): einmal getippt sucht
+  MOReiter den Patienten im Portal und zeigt seine Kurven, zweimal schnell getippt (Strg gehalten, L L) lädt es den
+  Bericht auch herunter, legt ihn ab und benennt ihn um (den Berichtszeitraum für den Dateinamen liest `pdftotext.exe`
+  aus dem PDF),
+- Strg+Z ruft alle Portale nach den Markierungen des Patienten in Medical Office ab (braucht den Datenbankzugriff),
+  ebenfalls einmal getippt zum Zeigen, zweimal zum Herunterladen.
 
 ## 6. Mit Schattendatenbank (quelle, Dateilese)
 
@@ -99,6 +109,9 @@ Für Praxen, die die Daten von Medical Office laufend mit Dateilese in eine eige
 - Einzelübertrag des Patienten von Medical Office nach quelle: Strg+Ü (Dateilese vonmo), mit Erfolgs- bzw. Fehlermeldung,
 - Patientenlaufzettel, Arztbrief und FreeCommander mit dem Patientenordner (Strg+P, Strg+Umsch+P, Strg+A, Strg+I
   aus `[Aufrufe]`), auch in der Tagesübersicht mit dem Patienten der Zeile, auf der der Tastaturcursor sitzt,
+- dieselben Ziele mit denselben Buchstaben aus dem Patientenlaufzettel (Alt+Buchstabe, Zuckerportale Alt+Umsch+Buchstabe)
+  und aus der Liste „Pathologische Laborwerte“ von Dateilese (Buchstabe allein: m, p, a, ü, i, o), dort auch Strg+Alt+D
+  und Strg+Alt+J; die Tabelle aller Sprungtasten steht in der Hilfe (Strg+Alt+F1),
 - Arztbrief übernehmen: b, e schnell nacheinander in der Karteikarte kopiert den ganzen Text des jüngsten offenen
   Arztbriefs (Word oder LibreOffice, von Dateilese angelegt) des Patienten in einen neuen Brief aus der Vorlage
   eArztbrief (q, e, a) und speichert mit F2; nicht mitten im Tippen (vor dem b eine halbe Sekunde Ruhe), mit gesperrter

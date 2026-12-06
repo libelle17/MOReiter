@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MOReiter Dexcom
 // @namespace    https://github.com/libelle17/vb6wurzel
-// @version      1.6
+// @version      1.7
 // @description  Dexcom Clarity (Praxis): Patient nach Name und Geburtsdatum suchen, dann Bericht speichern oder interaktive Berichte (Auftrag von MOReiter, Strg+D)
 // @match        https://clarity.dexcom.eu/*
 // @grant        none
@@ -13,7 +13,8 @@
 // MOReiter oeffnet die Patientenliste mit dem Auftrag hinter "#":
 //     ...#mor=Nachname;Vorname;TT.MM.JJJJ;Kennung;Nr;PC-Name;Art;Tage   (Teile URL-kodiert)
 // Art "speichern" (auf den PCs aus [Dexcom] SpeichernAuf=): "Bericht speichern oder drucken", Zeitraum Tage
-// (7, 14, 30 oder 90), "Bericht speichern" (PDF-Download); sonst "Zu interaktiven Berichten wechseln".
+// (7, 14, 30 oder 90), "Bericht speichern" (PDF-Download); sonst "Zu interaktiven Berichten wechseln", dort
+// "Herunterladen" - ausser bei Art "zeigen" (Strg+D einmal getippt, 6.12.26): dann nur die interaktiven Berichte.
 // Fortschritt im Seitentitel "MOR:Nr:Zustand" wie beim LibreView-Skript:
 //   passwort / passworttippen / anmelden / anmeldefehler   Anmeldung (hoechstens ein Versuch je Auftrag)
 //   suche       angemeldet, Patient wird gesucht
@@ -22,6 +23,7 @@
 //               (MOReiter ist fertig);
 //               beim Speichern wartet das Skript noch, bis der Bericht erstellt ist
 //   gedruckt    Bericht erstellt, Download laeuft
+//   gezeigt     Art "zeigen": interaktive Berichte offen, nichts heruntergeladen
 //   nichts      Patient nicht gefunden
 //   fehler ...  sonstiger Fehler
 (function () {
@@ -277,6 +279,7 @@
   function berichtSeite(a) {
     var b = $('.report-icon-bar__download-icon-button');
     if (!sichtbar(b) || seit(a, 'interaktivKlick') < 0) return false;
+    if (a.art == 'zeigen') { titel(a, 'gezeigt'); erledigt(); return true; }
     titel(a, 'fertig');
     if (aktiv(b) && einmal(a, 'herunterladenKlick')) klicke(b);
     else if (seit(a, 'herunterladenKlick') > 30000) { erledigt(); freigeben(); }

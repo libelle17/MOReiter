@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MOReiter LibreView
 // @namespace    https://github.com/libelle17/vb6wurzel
-// @version      1.16
+// @version      1.17
 // @description  LibreView: Patient nach Name und Geburtsdatum suchen und seine Glukose-Berichte zeigen (Auftrag von MOReiter, Strg+L)
 // @match        https://www.libreview.com/*
 // @grant        none
@@ -11,7 +11,9 @@
 // ==/UserScript==
 
 // MOReiter oeffnet eine LibreView-Seite mit dem Auftrag hinter "#":
-//     ...#mor=Nachname;Vorname;TT.MM.JJJJ;Kennung;Nr;PC-Name   (Teile URL-kodiert)
+//     ...#mor=Nachname;Vorname;TT.MM.JJJJ;Kennung;Nr;PC-Name;Art   (Teile URL-kodiert)
+// Art "zeigen" (Strg+L einmal getippt): nur bis zu den Glukose-Berichten, ohne PDF; sonst ("speichern", Strg+L
+// zweimal schnell, und bei aelteren MOReiter-Fassungen ohne Art) auch "PDF drucken/speichern"
 // Der Auftrag wird im sessionStorage des Tabs gemerkt (uebersteht Anmeldung und Seitenwechsel). LibreView
 // wechselt die Seiten meist ohne Neuladen, daher schaut das Skript laufend nach, welche Seite gerade zu
 // sehen ist, und erledigt dort den naechsten Schritt. Fortschritt im Seitentitel "MOR:Nr:Zustand":
@@ -28,6 +30,7 @@
 //   fertig      Glukose-Berichte sind offen (MOReiter ist fertig); das Skript wartet weiter, bis "PDF
 //               drucken/speichern" aktiv ist, und drueckt ihn
 //   gedruckt    "PDF drucken/speichern" gedrueckt
+//   gezeigt     Art "zeigen": Glukose-Berichte sind offen, kein PDF (MOReiter ist fertig, der Tab bleibt frei)
 //   keinedaten  Patient ohne Glukosedaten (nach 90 s kein Knopf "Glukose-Berichte")
 //   nichts      Patient nicht in LibreView (Tabelle bis zum Ende und alle Suchen ohne Treffer)
 //   fehler ...  sonstiger Fehler
@@ -46,7 +49,7 @@
     if (!m) return false;
     var t = m[1].split(';').map(teil);
     var a = { name: t[0] || '', vor: t[1] || '', geb: t[2] || '', kennung: t[3] || '', nr: t[4] || '',
-              pc: t[5] || '', beginn: Date.now(), schritte: {} };
+              pc: t[5] || '', art: t[6] || '', beginn: Date.now(), schritte: {} };
     sessionStorage.setItem(schluessel, JSON.stringify(a));
     history.replaceState(history.state, '', location.pathname + location.search);
     return true;
@@ -452,6 +455,8 @@
   function berichte(a) {
     if (!/^\/reports\//.test(location.pathname)) return false;
     if (!a.zeitraum) { var zr = berichtZeitraum(); if (zr) { a.zeitraum = zr; merken(a); } }
+    // 6.12.26: nur zeigen: hier ist der Auftrag erledigt
+    if (a.art == 'zeigen') { titel(a, mitZeitraum(a, 'gezeigt')); erledigt(); return true; }
     titel(a, mitZeitraum(a, 'fertig'));
     if (seit(a, 'berichtSeite') < 0) einmal(a, 'berichtSeite');
     var b = $('reports-print-button');

@@ -1,0 +1,125 @@
+Sprungtasten zwischen den patientenbezogenen Programmen - Konzeptvorschläge
+Stand 06.12.2026; umgesetzt: Konzept A mit Sprungmenü (Abschnitt 5), einmal tippen = nur zeigen (s. Abschnitt 6)
+
+1. HEUTIGER STAND (Ziel in der Zeile, Herkunft in der Spalte; "-" = fehlt)
+
+Ziel               MO Zentrale  MO Tagesliste  Laufzettel        Laborliste (Dateilese)  FreeCommander  Explorer
+------------------ ------------ -------------- ----------------- ----------------------- -------------- --------
+MO Zentrale        (da)         v (MO selbst)  Alt+M             v, Leertaste            -              -
+Laufzettel         Strg+P       Strg+P         (da)              p, Enter                -              -
+Laufzettel neu     Strg+Umsch+P Strg+Umsch+P   Alt+P, Alt+Umsch+P Umsch+P                -              -
+Arztbrief          Strg+A       Strg+A         Alt+A             -                       -              -
+Übertrag -> quelle Strg+Ü       Strg+Ü         -                 -                       -              -
+FreeCommander      Strg+I       Strg+I         Alt+I             i                       (da)           -
+Explorer p:\dok\.. Strg+Alt+D   Strg+Alt+D     Strg+Alt+D        -                       -              (da)
+Onlinebefunde      Strg+O       Strg+O         Alt+O             o                       -              -
+Smart Pix          Strg+S       -              Alt+Umsch+S       -                       -              -
+LibreView ...      Strg+L/D/G/Y/E  Strg+L/D/G/Y/E  Alt+Umsch+L/D/G/Y/E  -                 -              -
+Zucker (Markierung) Strg+Z      Strg+Z         Alt+Z, Klick      -                       -              -
+
+Wie die Ziele erreicht werden, ist schon weitgehend einheitlich: MOReiter führt die Befehle aus [Aufrufe] aus,
+Laufzettel und Laborliste schicken dafür Links "moreiter:Taste:Strg+X:Pat_id;Name;Vorname;Geb." an MOReiter,
+"oeffnemo:" (Dateilese, Patient in MO), "oeffnedual:" (NVerb, FreeCommander) bzw. "oeffneverz:" (NVerb,
+Explorer). Neu nötig ist also vor allem: FreeCommander und Explorer als Herkunft (Patient aus dem Ordner),
+die Lücken der Laborliste, und bei den Zuckerportalen die Wahl "nur zeigen" / "zeigen und herunterladen".
+
+Ablage der Downloads: mit [Dokumente] Einordnen=1 (in dieser Praxis eingeschaltet) kommen schon alle
+Zuckerportal-PDFs und die Laborbefunde (Strg+O) nach p:\eingelesen\<Jahr>, in quelle (tmbrie, dokprot...)
+und nach p:\dok\<Pat_id>. Smart Pix lädt nichts herunter. Hier ist nur die Einheitlichkeit zu prüfen, nicht
+neu zu bauen.
+
+
+2. KONZEPT A (Empfehlung): EIN BUCHSTABE JE ZIEL, DIE ZUSATZTASTE SAGT, WO MAN IST
+
+Merkregel: der Buchstabe steht für das Ziel, überall derselbe. "MO will die Kontrolle": in Medical Office
+Strg+Buchstabe, überall sonst (Laufzettel, FreeCommander, Explorer, Dateilese-Listen) Alt+Buchstabe; die
+Zuckerportale außerhalb von MO mit Alt+Umsch (wie heute im Laufzettel). In den Listen von Dateilese
+genügt weiterhin der Buchstabe allein.
+
+Ziel                  Buchstabe   in MO            außerhalb MO               Laborliste
+--------------------- ----------- ---------------- -------------------------- -----------------
+MO Zentrale           M bzw. V    (Tagesliste: v)  Alt+M (FC/Explorer auch Alt+V) m, v, Leertaste
+Laufzettel / neu      P           Strg+P / +Umsch  Alt+P / Alt+Umsch+P (*1)   p, Enter / Umsch+P
+Arztbrief             A           Strg+A           Alt+A                      a        (neu)
+Übertrag -> quelle    Ü           Strg+Ü           Alt+Ü (*2)                 ü        (neu)
+FreeCommander         I           Strg+I           Alt+I                      i
+Explorer p:\dok\..    D           Strg+Alt+D überall (Strg+D ist Dexcom)       Strg+Alt+D (neu)
+Onlinebefunde         O           Strg+O           Alt+O                      o
+Smart Pix             S           Strg+S           Alt+Umsch+S                -
+LibreView, Dexcom,    L D G Y E   Strg+L ...       Alt+Umsch+L ...            -
+Glooko, YourLoops,
+EasyView
+Tidepool (später)     T           Strg+T           Alt+Umsch+T (*3)           -
+Zucker n. Markierung  Z           Strg+Z           Alt+Z                      -
+
+(*1) im Laufzettel selbst bleibt Alt+P = neu erstellen (der vorhandene ist ja schon offen)
+(*2) im Laufzettel ist Alt+Ü "alle Laufzettel"; dort deshalb Alt+Umsch+Ü
+(*3) im Laufzettel ist Alt+Umsch+T heute der Firefox-Zugriffsbuchstabe "Seitenanfang", den es auch als Alt+T
+     gibt; der Zugriffsbuchstabe würde entfallen
+
+Zuckerportale: nur zeigen oder auch herunterladen
+  Einmal tippen (Strg+L, im Laufzettel Alt+Umsch+L) = Patient im Portal suchen und seine Kurven zeigen,
+  ohne Download (schnell, kein Dokument). Zweimal schnell hintereinander tippen (Strg halten, L L) = wie
+  bisher zusätzlich den Bericht herunterladen und einordnen. Gleiches gilt für Z (alle Portale nach den
+  Markierungen). Kein zusätzlicher Buchstabe, keine neue Zusatztaste, in jedem Programm gleich.
+  Wer lieber beim alten Verhalten bleibt: [Aufrufe] EinmalTippen=speichern (dann laden schon einzelne Tipps
+  herunter, Doppeltipp ebenso).
+
+FreeCommander und Explorer als Herkunft (neu, über MOReiter)
+  Der Patient ergibt sich aus dem Ordner: p:\dok\<Pat_id> (auch Unterordner, auch
+  \\linux1\daten\Patientendokumente\dok\<Pat_id>); im FreeCommander aus der aktiven Seite, sonst aus der anderen
+  (FCAufruf öffnet links p:\, rechts den Patienten); in p:\ selbst aus dem Namen der markierten Datei
+  "Nachname, Vorname, TT.MM.JJJJ, ..." (so benennt MOReiter die Downloads). Die Tasten wirken dort nur, wenn ein
+  Patient erkannt wird und kein Eingabefeld (Umbenennen, Adresszeile) den Fokus hat; sonst bleiben Alt+Buchstabe
+  wie gewohnt (Explorer: Alt+P Vorschaufenster, FreeCommander: Menüs). Name und Geburtsdatum kommen über die
+  Pat_id aus Medical Office (Datenbank).
+
+Was sich ändert
+  - Strg+L/D/G/Y/E/Z und Alt+Umsch+... einmal getippt zeigen nur noch (umschaltbar, s.o.).
+  - Sonst keine bisherige Taste; nur neue kommen dazu (Laborliste m, a, ü, Strg+Alt+D; FreeCommander/Explorer;
+    Laufzettel Alt+Umsch+Ü).
+Aufwand: MOReiter (FC/Explorer, Doppeltipp, Link für Ü und "herunterladen"), die fünf Benutzerskripte
+(Abbruch vor dem Download-Knopf bei "nur zeigen"), Dateilese (Laborliste, Laufzettel-JavaScript für Doppeltipp
+und Alt+Umsch+Ü).
+
+
+3. KONZEPT B: UMSCHALT = "MEHR" (wie Strg+P / Strg+Umsch+P)
+
+Strg+L zeigt, Strg+Umsch+L zeigt und lädt herunter, ebenso D G Y E Z. Sonst wie A.
+  + sehr gut merkbar, schon bekannt vom Laufzettel (zeigen / neu erstellen)
+  - Strg+Umsch+G ist "Gehe zu Datum" (Karteikarte) und Strg+Umsch+S die Smart Pix-Liste: beide müssten
+    umziehen (z.B. Strg+Alt+G?); im Laufzettel sind Alt+Umsch+L... schon die einfachen Portal-Tasten, dort
+    bliebe für den Download nur ein Doppeltipp - also doch zwei Regeln.
+
+
+4. KONZEPT C: STRG+ALT ÜBERALL (verworfen, s. Tastenwahl-Strg-oder-StrgAlt.txt)
+
+Ein einziger Satz Tasten in allen Programmen, auch in Eingabefeldern. Scheitert an den schon belegten
+Strg+Alt-Tasten (K L P A H U T B Z ...), an AltGr-Ersatz (@ € µ) und verlangt das meiste Umlernen.
+
+
+5. ERGÄNZUNG ZU A (optional): SPRUNGMENÜ
+
+Eine Taste (z.B. Strg+Alt+J, "Jump") öffnet in jedem der Programme ein kleines Menü an der Maus mit allen
+Zielen für den erkannten Patienten, jeweils mit ihrem Buchstaben (Tippen des Buchstabens oder Klick wählt).
+Man muss sich nur eine Taste merken und lernt die Buchstaben nebenbei; außerdem erreichbar, wo eine
+Direkttaste einmal nicht geht.
+
+
+6. UMSETZUNG (06.12.2026)
+
+- MOReiter: Doppeltipp für Strg+L/D/G/Y/E/Z (DoppelBar, [Aufrufe] DoppelZeit=400, EinmalTippen=zeigen); die
+  Benutzerskripte bekommen Art "zeigen" bzw. "speichern" und melden bei "zeigen" den Zustand "gezeigt" (Tab bleibt
+  frei, ein danach von Hand heruntergeladener Bericht wird trotzdem abgelegt). Dexcom mit SpeichernAuf=: auf den
+  übrigen PCs lädt der Doppeltipp wie bisher über die interaktiven Berichte herunter.
+- FreeCommander/Explorer (FremdPruefen, FremdTaste, FremdAufruf): Patient aus dem Ordner bzw. der markierten Datei in
+  p:\, Alt+M/V, Alt+P/A/Ü/I/O/Z, Alt+Umsch+P/L/D/G/Y/E/S/Ü, Strg+Alt+D, Strg+Alt+J; Einblendung beim Halten von
+  Strg+Alt. Der FreeCommander-Titel wird dafür auf [path] gestellt.
+- Sprungmenü Strg+Alt+J in Medical Office, Tagesübersicht, FreeCommander, Explorer und über den Link
+  "moreiter:Menue:Pat_id;Name;Vorname;Geb." aus Laufzettel und Laborliste. Explorer hat im Menü den Buchstaben X,
+  weil D Dexcom ist; die "herunterladen"-Einträge und "Laufzettel neu" haben keinen eigenen Buchstaben.
+- Links: "moreiter:Taste2:..." und "moreiter:Zucker2:..." = zweimal getippt; "Taste:Strg+Ue" für den Übertrag.
+- Dateilese: Laborliste m, a, ü, Strg+Alt+D, Strg+Alt+J (PatListe1.frm, LabSprung); Laufzettel Doppeltipp für
+  Alt+Umsch+L/D/G/Y/E und Alt+Z, Alt+Umsch+Ü, Strg+Alt+J (Laufzettelneu.bas).
+- Noch offen: Tidepool (Buchstabe T vorgesehen; braucht ein Benutzerskript und im Laufzettel den Verzicht auf den
+  Zugriffsbuchstaben t), weitere Listen von Dateilese.

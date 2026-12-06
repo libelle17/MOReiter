@@ -18,8 +18,9 @@ aktiven Fenster, auf die gerade eine Taste wirken würde (Reiter, Filter mit ihr
 Hochladen, Karteikarte, Diagnose-Kurzwahlen, Tagesübersicht, Briefversand). In der Karteikarte stehen
 unter den Spalten "Datum" und "Typ" auch "Gehe zu:" Strg+Umsch+G und "Suchen:" Strg+Umsch+F. Am rechten Rand
 stehen untereinander Strg+Alt+T (Termine kurz anzeigen), Strg+Alt+M (Metforminplan), Strg+Alt+B, M (BMI) und Strg+Alt+Ü (Medikationsplan), nach einer Leerzeile die
-Aufrufe externer Programme aus [Aufrufe] (Strg+P Laufzettel usw.), Strg+Alt+D (Explorer) und nach einer weiteren
-Leerzeile Strg+Umsch+T (Benutzerskripte einrichten). Die Aufrufe fehlen,
+Aufrufe externer Programme aus [Aufrufe] (Strg+P Laufzettel usw.), Strg+Alt+D (Explorer), Strg+Alt+J (Sprungmenü) und
+nach einer weiteren Leerzeile Strg+Umsch+T (Benutzerskripte einrichten). Im FreeCommander und im Explorer mit einem
+Patientenordner stehen dort die Alt-Tasten (s. ZUSATZFUNKTIONEN, Sprungtasten). Die Aufrufe fehlen,
 solange der Cursor in einem Eingabefeld steht, sonst einzeln bei einem fehlenden Programm oder einem Portal ohne Url=;
 Strg+Alt+D fehlt, wenn der Ordner der Patientendokumente nicht erreichbar ist. Ob ein Patient geöffnet ist, wird dabei
 nicht geprüft.
@@ -62,7 +63,12 @@ Strg+Alt+F1         diese Hilfe bzw. holt sie wieder nach vorn (die Hilfe von Me
 
 Strg+Alt+D          Explorer mit einem Dokumentenordner des Patienten (z.B. p:\dok\<Pat_id>), in jedem
                     Fenster von Medical Office und ggf. im Patientenlaufzettel, in der Tagesübersicht mit
-                    dem Patienten der markierten Zeile
+                    dem Patienten der markierten Zeile; ebenso im FreeCommander und in der Laborliste von Dateilese
+Strg+Alt+J          Sprungmenü an der Maus: alle Ziele für den Patienten (Medical Office, Laufzettel, Arztbrief,
+                    Übertrag, FreeCommander, Explorer, Onlinebefunde, Smart Pix, Zuckerportale zeigen oder
+                    herunterladen), jedes mit seinem Buchstaben (tippen oder anklicken, Esc schließt; Explorer
+                    hier mit X). Geht auch in der Tagesübersicht, im Patientenlaufzettel, im FreeCommander,
+                    im Explorer und in der Laborliste von Dateilese
 Strg+Alt+M, dann P bzw. K
                     Metformin-Steigerungsplan für den aktuellen Patienten: erst fragt ein Fenster
                     "Therapiebeginn" das Datum ab (Vorgabe heute; Enter bestätigt, Esc bricht ab), die
@@ -173,7 +179,8 @@ Strg+P, Strg+Umsch+P, Strg+A, Strg+Ü, Strg+I, Strg+O usw.
                     die Aufrufe aus [Aufrufe] mit {pat} und die Portale (z.B. Laufzettel, Laufzettel neu,
                     Arztbrief, FreeCommander, Onlinebefunde) mit dem Patienten der markierten Zeile
 Strg+Alt+D          Explorer mit dem Dokumentenordner (p:\dok\<Pat_id>) des Patienten der markierten Zeile
-Beim Halten von Strg+Alt stehen diese Aufrufe und Strg+Alt+D am rechten Rand.
+Strg+Alt+J          Sprungmenü für den Patienten der markierten Zeile (M bzw. v: in die Zentrale)
+Beim Halten von Strg+Alt stehen diese Aufrufe, Strg+Alt+D und Strg+Alt+J am rechten Rand.
 
 
 BRIEFVERSAND (Fenster "MEDICAL OFFICE - Briefversand")
@@ -230,11 +237,34 @@ ZUSATZFUNKTIONEN (farbig hinterlegt; beschrieben werden nur die, die in dieser P
 ====================================================================================================
 
 {WENN Laufzettel}
-TASTEN IN MEDICAL OFFICE UND IM PATIENTENLAUFZETTEL
+SPRUNGTASTEN: MEDICAL OFFICE, PATIENTENLAUFZETTEL, FREECOMMANDER, EXPLORER, LABORLISTE
 ----------------------------------------------------------------------------------------------------
-Was in Medical Office Strg+Buchstabe startet, startet im Patientenlaufzettel (Firefox) Alt+Buchstabe,
-die einzelnen Zuckerportale Alt+Umsch+Buchstabe: dann mit dem Patienten des Laufzettels, Medical
-Office braucht dafür nicht offen zu sein. Unterstrichene Buchstaben im Laufzettel zeigen die Taste.
+Merkregel: der Buchstabe steht für das Ziel und ist überall derselbe (M Medical Office, P Laufzettel,
+A Arztbrief, Ü Übertrag nach quelle, I FreeCommander, O Onlinebefunde, S Smart Pix, L D G Y E die
+Zuckerportale, Z alle Zuckerportale nach den Markierungen). "Medical Office will die Kontrolle": dort
+Strg+Buchstabe, überall sonst Alt+Buchstabe, die einzelnen Zuckerportale und Smart Pix außerhalb von
+Medical Office mit Alt+Umsch+Buchstabe. In der Laborliste von Dateilese genügt der Buchstabe allein.
+Überall gleich: Strg+Alt+D Explorer mit dem Patientenordner, Strg+Alt+J Sprungmenü mit allen Zielen.
+Zuckerportale: einmal getippt (Strg+L, Alt+Umsch+L ..., Strg+Z, Alt+Z) sucht MOReiter den Patienten im
+Portal und zeigt seine Kurven, ohne etwas herunterzuladen; zweimal schnell hintereinander getippt (Strg
+bzw. Alt+Umsch dabei gehalten, innerhalb [Aufrufe] DoppelZeit=, Vorgabe 400 ms) lädt es wie früher auch
+den Bericht herunter und ordnet ihn ein (s. unten). Lädt man nach dem Zeigen selbst einen Bericht
+herunter, legt MOReiter ihn ebenso ab. [Aufrufe] EinmalTippen=speichern: schon ein Tipp lädt herunter.
+Im Patientenlaufzettel (Firefox) mit dem Patienten des Laufzettels, Medical Office braucht dafür nicht
+offen zu sein. Unterstrichene Buchstaben im Laufzettel zeigen die Taste; den Einzelübertrag gibt es dort
+als Alt+Umsch+Ü (Alt+Ü sind alle Laufzettel), Alt+P erstellt ihn neu.
+Im FreeCommander und im Explorer, wenn die (im FreeCommander aktive) Seite einen Patientenordner zeigt:
+p:\dok\<Pat_id> oder ein Unterordner davon (ebenso \\linux1\daten\Patientendokumente\dok\<Pat_id>,
+[Dokumente] DokUNC=), oder in p:\ (Ablage= der Portale) eine markierte Datei "Nachname, Vorname,
+TT.MM.JJJJ, ..." (so benennt MOReiter die Berichte); Alt+M bzw. Alt+V öffnet den Patienten in Medical
+Office (über Dateilese, Link oeffnemo:). Name und Geburtsdatum liest MOReiter zur Pat_id aus der Datenbank
+von Medical Office. Ohne erkannten Patienten und in Eingabefeldern (Umbenennen, Adresszeile) behalten die
+Alt-Tasten ihre gewohnte Bedeutung (Explorer: Alt+D Adresszeile, Alt+P Vorschau; FreeCommander: Menüs).
+Den ganzen Pfad liest MOReiter aus dem Fenstertitel des FreeCommanders; dafür stellt es dort (solange kein
+FreeCommander läuft) [Form] MainWindowTitle=[path] statt [folder] ein ([Dokumente] FCPfadTitel=0: nicht).
+In der Laborliste ("Pathologische Laborwerte" von Dateilese): m, v, Leertaste Medical Office, p, Enter
+Laufzettel, Umsch+p Laufzettel neu, a Arztbrief, ü Übertrag, i FreeCommander, o Onlinebefunde, Strg+Alt+D,
+Strg+Alt+J; Zuckerportale nicht.
 Laufzettel (Strg+P, Strg+Umsch+P), Arztbrief (Strg+A), Einzelübertrag (Strg+Ü) und FreeCommander
 (Strg+I) gehen auch in der MO-Tagesübersicht, mit dem Patienten der markierten Zeile (wie in der
 Statuszeile unten links).
@@ -288,24 +318,27 @@ Ausdruck, {vor} und {nach} stehen für Vor- und Nachnamen (Umlaute auch als ae u
 {JJJJ} für das heutige Datum; einen Zusatz "-2" bzw. " (1)" von Firefox lässt MOReiter von selbst zu.
 {ENDE Portale}
 {WENN Zucker}
+Bei allen Zuckerportalen gilt: einmal getippt bis zu den Kurven des Patienten, zweimal schnell getippt
+dazu der Bericht als PDF (im Folgenden die Schritte nach dem Download-Knopf).
 LibreView: Anmeldung mit
 den im Firefox gespeicherten Daten (höchstens ein Versuch); fehlt die 14-Tage-Freigabe, fordert das
 Skript den Code per E-Mail an, hakt "14 Tage merken" an und trägt den PC-Namen ein; den Code selbst
 eintippen und "Bestätigen und Anmelden" drücken, dann geht es zu den Glukose-Berichten des Patienten.
-Sobald "PDF drucken/speichern" aktiv ist, drückt das Skript ihn.
+Zweimal getippt drückt das Skript "PDF drucken/speichern", sobald er aktiv ist.
 Läuft in einem LibreView-Tab noch ein Auftrag, öffnet ein neuer Aufruf einen eigenen Tab.
 Dexcom Clarity (z.B. Strg+D=Portal:Dexcom, Abschnitt [Dexcom]): Patient über die Suche nach Name und
-Geburtsdatum; auf den PCs in SpeichernAuf= "Bericht speichern oder drucken" mit Tage= und "Bericht
-speichern", sonst "Zu interaktiven Berichten wechseln".
-Glooko (z.B. Strg+G=Portal:Glooko, Abschnitt [Glooko]): Patient über die Suche, "PDF-Bericht erstellen",
+Geburtsdatum; einmal getippt "Zu interaktiven Berichten wechseln"; zweimal getippt "Bericht speichern oder
+drucken" mit Tage= und "Bericht speichern" (ist SpeichernAuf= gesetzt, nur auf diesen PCs, auf den übrigen
+in den interaktiven Berichten "Herunterladen").
+Glooko (z.B. Strg+G=Portal:Glooko, Abschnitt [Glooko]): Patient über die Suche, zweimal getippt "PDF-Bericht erstellen",
 "PDF erstellen"; das PDF wird als VornameNachname_Glooko_TT-MM-JJJJ.pdf heruntergeladen.
 YourLoops (z.B. Strg+Y=Portal:YourLoops, Abschnitt [YourLoops]): "Verbinden", Anmeldung bei Diabeloop;
 beim Code aus der Mail hakt das Skript "Dieses Gerät 30 Tage lang speichern" an, den Code selbst eintippen
-und "Fortfahren" drücken. Dann Patient über die Suche, "Download-Bericht" mit Tage= (Voreinstellung 90 =
+und "Fortfahren" drücken. Dann Patient über die Suche, zweimal getippt "Download-Bericht" mit Tage= (Voreinstellung 90 =
 3 Monate) als PDF.
 EasyView (z.B. Strg+E=Portal:EasyView, Abschnitt [EasyView]): Medtrum EasyView Pro, "NEW VERSION",
 Anmeldung, Patient über die Suche nach dem Nachnamen (Name und, falls angegeben, Alter müssen passen),
-Dashboard mit Tage= (7, 14, 30, 90), "Print". In der Druckvorschau von Firefox klickt MOReiter
+Dashboard mit Tage= (7, 14, 30, 90), zweimal getippt "Print". In der Druckvorschau von Firefox klickt MOReiter
 "Speichern", wenn zuletzt "Als PDF speichern" gewählt war (sonst selbst Ziel wählen und "Speichern"),
 und trägt in "Speichern unter" Ordner und Namen (Ablage=, Name=) ein.
 {ENDE Zucker}
@@ -475,9 +508,15 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
                                  aus Datei=, {1:Text} = Text, wenn Klammer 1 etwas enthält (Labor: "Labor
                                  kumulativ" für Kumulativbefunde)
 [LibreView], [Dexcom], [Glooko], [YourLoops], [EasyView]  wie [Labor] (EasyView ohne Datei=,
-                                 dazu Speichern=, DruckWarten=); Dexcom zusätzlich SpeichernAuf=PC1,PC2 und Tage=
+                                 dazu Speichern=, DruckWarten=); Dexcom zusätzlich SpeichernAuf=PC1,PC2 (nur
+                                 dort "Bericht speichern", sonst über die interaktiven Berichte) und Tage=
 [Aufrufe]     Strg+P=<Befehlszeile>   {pat} = "Nachname;Vorname;TT.MM.JJJJ" des Patienten
               Strg+Z=Zucker      Portale nach den Markierungen des Patienten (s. [Zucker])
+              DoppelZeit=400     ms, in denen der zweite Tipp auf eine Zuckerportal-Taste "herunterladen" heißt
+              EinmalTippen=zeigen   speichern: schon ein Tipp lädt herunter (wie bis 5.12.26)
+[Dokumente]   Einordnen=, Sicherung=, Eingelesen=, Datenbank=, Patientenordner=, Dok=  s. oben (Einordnen)
+              DokUNC=\\linux1\daten\Patientendokumente\dok   zweiter Ort der Patientenordner (FreeCommander, Explorer)
+              FCPfadTitel=1      FreeCommander-Titel auf den ganzen Pfad stellen (0 = INI unberührt lassen)
 [SmartPix]    Programm=, Knopf=, Suche=, Zeile=, Bearbeiten=   Programm und Klickstellen (x,y im
                                  Fensterinneren)
 [SmartPixListe] Datei=, Max=, Kante=   Strg+Umsch+S (s. MOReiter-Vorgaben.ini); quelle braucht

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MOReiter EasyView
 // @namespace    https://github.com/libelle17/vb6wurzel
-// @version      1.2
+// @version      1.3
 // @description  Medtrum EasyView Pro (Praxis): Patient nach Name (und Alter) suchen, Dashboard ueber Tage drucken (Auftrag von MOReiter, Strg+E)
 // @match        https://easyview.medtrum.eu/*
 // @grant        GM_getValue
@@ -21,6 +21,7 @@
 // Druckdialog von Firefox und "Speichern unter" bedient MOReiter. Fortschritt im Seitentitel "MOR:Nr:Zustand":
 //   passwort / passworttippen / anmelden / anmeldefehler   Anmeldung (hoechstens ein Versuch je Auftrag)
 //   suche, patient, drucken|TT.MM.JJJJ-TT.MM.JJJJ (Druck ausgeloest), gedruckt, nichts, liste, fehler ...
+//   gezeigt|TT.MM.JJJJ-TT.MM.JJJJ   Art "zeigen" (Strg+E einmal getippt): Dashboard mit Zeitraum offen, kein Druck
 (function () {
   'use strict';
   var schluessel = 'MOReiterEasyView';
@@ -324,6 +325,8 @@
     if (seit(a, 'geladen') < 0) { einmal(a, 'geladen'); return true; }
     if (seit(a, 'geladen') < 2000) return true;
     if (a.zeitraum != zr) { a.zeitraum = zr; merken(a); }
+    // 6.12.26: nur zeigen: Dashboard mit dem Zeitraum ist offen
+    if (a.art == 'zeigen') { titel(a, 'gezeigt|' + zr); erledigt(); return true; }
     if (seit(a, 'druckGemeldet') < 0) { einmal(a, 'druckGemeldet'); titel(a, 'drucken|' + zr); return true; }
     titel(a, 'drucken|' + zr);
     if (seit(a, 'druckGemeldet') < 1500) return true;

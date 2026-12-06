@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MOReiter YourLoops
 // @namespace    https://github.com/libelle17/vb6wurzel
-// @version      1.1
+// @version      1.2
 // @description  YourLoops (Diabeloop, Praxis): Patient nach Name und Geburtsdatum suchen, PDF-Bericht herunterladen (Auftrag von MOReiter, Strg+Y)
 // @match        https://www.your-loops.com/*
 // @match        https://auth.diabeloop.com/*
@@ -24,6 +24,7 @@
 //   passwort / passworttippen / anmelden / anmeldefehler   Anmeldung (hoechstens ein Versuch je Auftrag)
 //   code        Code-Seite: der Mensch tippt den Code aus der Mail
 //   suche, patient, fertig (Bericht wird heruntergeladen), gedruckt (Fenster zu), nichts, fehler ...
+//   gezeigt     Art "zeigen" (Strg+Y einmal getippt): Patientenseite offen, kein Bericht; "speichern" bzw. leer: mit Bericht
 (function () {
   'use strict';
   var schluessel = 'MOReiterYourLoops';
@@ -305,6 +306,8 @@
   function patientSeite(a) {
     var b = $('[data-testid="download-report"]');
     if (!sichtbar(b)) return false;
+    // 6.12.26: nur zeigen: die Uebersicht des Patienten ist offen
+    if (a.art == 'zeigen' && seit(a, 'berichtKlick') < 0) { titel(a, 'gezeigt'); erledigt(); return true; }
     if (seit(a, 'herunterladen') >= 0) {
       titel(a, mitZeitraum(a, 'gedruckt'));
       erledigt();

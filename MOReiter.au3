@@ -162,6 +162,7 @@
 #include <GuiDateTimePicker.au3>
 #include <DateTimeConstants.au3>
 #include <GuiListView.au3>
+#include <GuiMenu.au3>
 Opt("MustDeclareVars", 1)
 Opt("WinTitleMatchMode", 4)
 ; keine 250 ms Pause nach jedem Fensterbefehl; wo ein Fenster Zeit braucht, wird ausdruecklich gewartet
@@ -395,6 +396,18 @@ Global $gBild = 0, $gBildX = 0, $gBildY = 0, $gBildB = 0
 ; Aufruf ueber einen Link "moreiter:..." (Patientenlaufzettel, s. LinkAufruf): Patient und Markierungen aus dem
 ; Link statt aus Medical Office
 Global $gLink = False, $gLinkNach = "", $gLinkVor = "", $gLinkGeb = "", $gLinkPid = "", $gLinkMark[0]
+; 6.12.26: Aufruf aus FreeCommander bzw. Explorer (FremdAusfuehren): Patient ebenfalls aus $gLinkNach usw., aber
+; Markierungen (Strg+Z) aus Medical Office
+Global $gFremd = False
+; 6.12.26: Patient des vorderen FreeCommander- bzw. Explorer-Fensters (FremdPruefen, alle 300 ms): Fenster, dessen Titel,
+; "FC" bzw. "Explorer" (leer: keins vorn), Pat_id aus dem Ordner p:\dok\<Pat_id>, Ordnername "Nachname, Vorname,
+; TT.MM.JJJJ" (Dok-Ordner ohne Pat_id), True in der Ablage der Downloads (p:\, Patient aus der markierten Datei)
+Global $gFremdHwnd = 0, $gFremdTitel = "", $gFremdOrt = "", $gFremdPid = 0, $gFremdName = "", $gFremdAuswahl = False
+Global $gFCTitelGeprueft = 0
+; 6.12.26: Zuckerportale einmal getippt nur zeigen, zweimal schnell (innerhalb [Aufrufe] DoppelZeit= ms) auch
+; herunterladen; $gSpeichern gilt fuer den laufenden Aufruf, $gDoppelAufgabe wartet auf den zweiten Tipp;
+; [Aufrufe] EinmalTippen=speichern: schon ein Tipp laedt herunter ($gEinmalSpeichern, dann ohne Warten)
+Global $gSpeichern = False, $gDoppelAufgabe = "", $gDoppelZeit = 0, $gDoppelMs = 400, $gEinmalSpeichern = False
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -428,7 +441,7 @@ EndIf
 ; Icon aus der Datei daneben laden, falls es beim Kompilieren nicht in die exe gekommen ist
 If FileExists(@ScriptDir & "\MOReiter.ico") Then TraySetIcon(@ScriptDir & "\MOReiter.ico")
 AutostartAufraeumen()
-TraySetToolTip("MOReiter " & Stand() & ": Strg+Alt+F1 Hilfe, K Kartei/Wechsel, L Krankenblatt, P ePA/ePAAbr, U Karteikarte, T Termine, D Explorer, Z letzte Patienten, Leertaste Menue, ^..F12 oder Ziffernblock Filter bzw. Diagnose-Kurzwahl")
+TraySetToolTip("MOReiter " & Stand() & ": Strg+Alt+F1 Hilfe, K Kartei/Wechsel, L Krankenblatt, P ePA/ePAAbr, U Karteikarte, T Termine, D Explorer, J Sprungmenue, Z letzte Patienten, Leertaste Menue, ^..F12 oder Ziffernblock Filter bzw. Diagnose-Kurzwahl")
 ; sonst haelt ein Klick aufs Tray-Symbol das Skript an, und Windows haengt den unbeantworteten Hook ab
 Opt("TrayAutoPause", 0)
 AufrufeLaden()
@@ -443,6 +456,9 @@ OnAutoItExitRegister("DiagSucheBeenden")
 OnAutoItExitRegister("SanduhrAus")
 ; Adlib laeuft auch waehrend der Sleeps in einer gerade laufenden Aufgabe
 AdlibRegister("NeustartPruefen", 250)
+; 6.12.26: Patient im vorderen FreeCommander/Explorer fuer Alt+Buchstabe merken
+FCTitelEinstellen()
+AdlibRegister("FremdPruefen", 300)
 ; Strg+Alt+Esc auch als Hotkey des Systems: haengt MOReiter in einer Aufgabe, hat Windows den Hook evtl.
 ; schon abgehaengt (dann kaeme Alt+Esc, Fensterwechsel, durch); laeuft der Hook, schluckt er die Taste vorher
 HotKeySet("^!{ESC}", "NeustartTaste")
@@ -462,6 +478,11 @@ While 1
 		$gBEZweitOffen = 0
 		If $gLaeuft <> "" Then $gBesetzt = $gBEAufgabe
 		$gAufgabe = $gBEAufgabe
+	EndIf
+	; 6.12.26: Zuckerportal nur einmal getippt: nach der Doppeltipp-Zeit nur zeigen
+	If $gDoppelAufgabe <> "" And $gAufgabe = "" And TimerDiff($gDoppelZeit) > $gDoppelMs Then
+		$gAufgabe = $gDoppelAufgabe
+		$gDoppelAufgabe = ""
 	EndIf
 	; Tastensperre nie ueber das Ende der Aufgabe hinaus
 	If $gTastenSperre And $gLaeuft = "" And $gAufgabe = "" Then $gTastenSperre = False
@@ -698,6 +719,20 @@ Func TastenHook($nCode, $wParam, $lParam)
 			; Strg, Alt, Umsch selbst nicht, sonst stuende beim Neustart nur das Druecken von Strg+Alt da
 			If Not (($vk >= 0x10 And $vk <= 0x12) Or ($vk >= 0xA0 And $vk <= 0xA5)) Then $gHookLetzte = "Taste " & Hex($vk, 2) & " -> """ & $aufgabe & """, " & BriefTastenStand() & ", LosGemeldet " & $gLosGemeldet
 			If $aufgabe <> "" Then
+				; 6.12.26: Zuckerportal (Strg+L ..., Strg+Z; ausserhalb von Medical Office Alt+Umsch+L ...): der erste Tipp
+				; wartet auf einen zweiten (Hauptschleife); kommt er rechtzeitig, wird auch heruntergeladen
+				If DoppelBar($aufgabe) Then
+					$gGehalten = $vk
+					$gGehaltenZeit = TimerInit()
+					If $gDoppelAufgabe = $aufgabe And TimerDiff($gDoppelZeit) <= $gDoppelMs Then
+						$gDoppelAufgabe = ""
+						$aufgabe = "Doppelt:" & $aufgabe
+					Else
+						$gDoppelAufgabe = $aufgabe
+						$gDoppelZeit = TimerInit()
+						Return 1
+					EndIf
+				EndIf
 				If $gLaeuft <> "" Then $gBesetzt = $aufgabe
 				$gGehalten = $vk
 				$gGehaltenZeit = TimerInit()
@@ -745,6 +780,12 @@ Func HookAufgabe($vk)
 		EndSwitch
 	EndIf
 	If $vk = 0x46 And StrgAllein() And Not Gedrueckt(0x10) And KatalogAktiv() Then Return "Katalog:Suchen"
+	; 6.12.26: FreeCommander bzw. Explorer mit einem Patientenordner (s. FremdPruefen): Alt+Buchstabe wie im
+	; Patientenlaufzettel, Strg+Alt+D Explorer, Strg+Alt+J Sprungmenue
+	If $gFremdOrt <> "" Then
+		Local $fremd = FremdTaste($vk)
+		If $fremd <> "" Then Return $fremd
+	EndIf
 	; Strg[+Umsch]+Buchstabe aus [Aufrufe], nur in Medical Office und nicht in einem Eingabefeld
 	If UBound($gAufrufe) > 0 And StrgAllein() Then
 		For $i = 0 To UBound($gAufrufe) - 1
@@ -799,6 +840,8 @@ Func HookAufgabe($vk)
 			Return $kalib ? "" : "Termine"
 		Case 0x44 ; D, nur in Medical Office (Strg+Alt+Umsch+D ist oben die Fensterliste)
 			Return (MOAktiv() Or TagesAktiv()) ? "Explorer" : ""
+		Case 0x4A ; J, 6.12.26: Sprungmenue zu den anderen Programmen mit diesem Patienten
+			Return ($kalib Or Not (MOAktiv() Or TagesAktiv())) ? "" : "Sprungmenue"
 		Case 0x70 ; F1
 			Return $kalib ? "" : "Hilfe"
 		Case 0x5A ; Z
@@ -1001,6 +1044,8 @@ Func EinblendungZeigen()
 		TagesPositionen($hWnd, $pos)
 	ElseIf MOAktiv() Then
 		MOPositionen($hWnd, $pos)
+	ElseIf $gFremdOrt <> "" And $hWnd = $gFremdHwnd Then
+		FremdPositionen($hWnd, $pos)
 	EndIf
 	Local $n = UBound($pos)
 	If $n = 0 Then Return
@@ -1133,6 +1178,7 @@ Func AufrufPositionen($hWnd, ByRef $pos)
 		Next
 	EndIf
 	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
 	If $skripte <> "" Then
 		$y += 18
 		RandSchild($pos, $rechts, $y, $skripte)
@@ -1187,6 +1233,7 @@ Func AufrufKurz($b)
 		Case "Zucker"
 			Return "Zuckerportale"
 	EndSwitch
+	If $b = "Portal:Labor" Then Return "Onlinebefunde"
 	If StringLeft($b, 7) = "Portal:" Then Return StringStripWS(StringTrimLeft($b, 7), 3)
 	If StringRegExp($b, "(?i)dateilese\.exe""?\s+plz\b") Then Return "Laufzettel"
 	If StringRegExp($b, "(?i)dateilese\.exe""?\s+nplz\b") Then Return "Laufzettel neu"
@@ -1243,6 +1290,7 @@ Func TagesPositionen($hWnd, ByRef $pos)
 			RandSchild($pos, $rechts, $y, $gAufrufe[$i][0] & " " & AufrufKurz($gAufrufe[$i][3]))
 		Next
 		If $y <= $unten And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
+		If $y <= $unten Then RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
 	EndIf
 	Local $hOffen = ControlGetHandle($hWnd, "", "[CLASS:TAdvGlowButton; TEXT:Offene To-Dos]")
 	If Not @error Then KnopfPos($pos, $hOffen, "Alt+O")
@@ -1319,6 +1367,14 @@ EndFunc
 Func Ausfuehren($aufgabe)
 	; die Schildchen stoeren sonst Bildschirmpruefungen; Diagnose/Filter nehmen sie selbst weg
 	If StringLeft($aufgabe, 9) <> "Diagnose:" And StringLeft($aufgabe, 7) <> "Filter:" Then EinblendungWeg()
+	; 6.12.26: "Doppelt:" = Zuckerportal zweimal getippt, auch herunterladen (s. DoppelBar)
+	$gSpeichern = $gEinmalSpeichern
+	If StringLeft($aufgabe, 8) = "Doppelt:" Then
+		$gSpeichern = True
+		$aufgabe = StringTrimLeft($aufgabe, 8)
+	EndIf
+	If StringLeft($aufgabe, 6) = "Fremd:" Then Return FremdAufruf(StringTrimLeft($aufgabe, 6))
+	If $aufgabe = "Sprungmenue" Then Return SprungMenue(TagesAktiv() ? "Tages" : "MO")
 	If $aufgabe = "LetztePatienten" Then Return LetztePatienten()
 	If $aufgabe = "Menue" Then Return Menue()
 	If $aufgabe = "Unten" Then Return Unten()
@@ -3326,6 +3382,9 @@ Func AufrufeLaden()
 		Next
 	Next
 	$gAufrufProtokoll = (Einst("Aufrufe", "Protokoll", "0") = "1")
+	$gDoppelMs = Int(Einst("Aufrufe", "DoppelZeit", "400"))
+	If $gDoppelMs < 100 Then $gDoppelMs = 400
+	$gEinmalSpeichern = (Einst("Aufrufe", "EinmalTippen", "zeigen") = "speichern")
 	$gAltGrAbstand = Int(Einst("Allgemein", "AltGrAbstand", "50"))
 	$gTastenProtokoll = (Einst("Allgemein", "TastenProtokoll", "0") = "1")
 	; Brief einfuegen: zwei Buchstaben a-z, sonst aus
@@ -3446,7 +3505,7 @@ EndFunc
 ; fuehrt einen Befehl aus [Aufrufe] bzw. [Zucker] aus: "Portal:Abschnitt" oder eine Befehlszeile mit {pat}
 Func AufrufBefehl($name, $befehl)
 	Local $hMO = WinGetHandle($MOFenster)
-	If @error And Not $gLink Then Return MOStarten()
+	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	; Portal im Firefox mit eigenem Benutzerskript, z.B. Strg+L=Portal:LibreView
 	If StringLeft($befehl, 7) = "Portal:" Then Return Portal(StringStripWS(StringTrimLeft($befehl, 7), 3))
 	; Accu-Chek Smart Pix Software: Patient in der Patientenliste suchen und waehlen
@@ -3457,7 +3516,7 @@ Func AufrufBefehl($name, $befehl)
 	If StringInStr($befehl, "{pat}") Then
 		; F6 (falls die Personalien fehlen) darf nicht als Strg+F6 ankommen
 		If Not ModifierLos() Then Return Meldung("Strg bitte loslassen")
-		If Not $gLink And TagesAktiv() Then
+		If Not ($gLink Or $gFremd) And TagesAktiv() Then
 			Local $tfehler = TagesPatient($nach, $vor, $geb)
 			If $tfehler <> "" Then Return Meldung($tfehler)
 		ElseIf Not PatientDaten($hMO, $nach, $vor, $geb) Then
@@ -3521,13 +3580,14 @@ EndFunc
 ; [Aufrufe] wie Strg+S; mehrere nacheinander, jeden Befehl nur einmal
 Func Zucker()
 	Local $hMO = WinGetHandle($MOFenster)
-	If @error And Not $gLink Then Return MOStarten()
+	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg bitte loslassen")
 	Local $nach, $vor, $geb
 	If Not PatientDaten($hMO, $nach, $vor, $geb) Then Return Meldung("Name und Geburtsdatum des Patienten nicht gefunden (Seite Personalien)")
-	; vom Laufzettel: die dort angeklickte Markierung bzw. bei Alt+Z alle
+	; vom Laufzettel: die dort angeklickte Markierung bzw. bei Alt+Z alle; ohne Markierungen im Link (Sprungmenue,
+	; FreeCommander, Explorer) aus Medical Office
 	Local $mark = $gLinkMark
-	If Not $gLink Then
+	If Not $gLink Or UBound($mark) = 0 Then
 		HinweisStehend("Markierungen von " & $vor & " " & $nach & " werden gelesen ...")
 		$mark = MOMarkierungen($nach, $vor, $geb)
 		If @error Then Return Meldung($mark)
@@ -3611,7 +3671,7 @@ EndFunc
 ; Strg+S (auch in der Patientenliste): dann wird ihm das Geburtsdatum eingetragen, wenn der Name passt und es fehlt
 Func SmartPix()
 	Local $hMO = WinGetHandle($MOFenster)
-	If @error And Not $gLink Then Return MOStarten()
+	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg bitte loslassen")
 	Local $nach, $vor, $geb
 	If Not PatientDaten($hMO, $nach, $vor, $geb) Then Return Meldung("Name und Geburtsdatum des Patienten nicht gefunden (Seite Personalien)")
@@ -6326,35 +6386,58 @@ Func AufrufBeschreibung($b)
 	Return $b
 EndFunc
 
-; Tastentabelle fuer die Hilfe: jede Taste aus [Aufrufe] mit ihrem Gegenstueck im Patientenlaufzettel (dort
-; Alt+Buchstabe bzw. bei den einzelnen Portalen Alt+Umsch+Buchstabe, s. Laufzettelneu.bas in Dateilesen), dazu
-; die Tasten, die es nur im Laufzettel gibt
+; Tastentabelle fuer die Hilfe: jede Taste aus [Aufrufe] mit ihren Gegenstuecken im Patientenlaufzettel (dort
+; Alt+Buchstabe bzw. bei den einzelnen Portalen Alt+Umsch+Buchstabe, s. Laufzettelneu.bas in Dateilesen), im FreeCommander
+; und Explorer (6.12.26, s. FremdTaste) und in der Liste "Pathologische Laborwerte" von Dateilese (Buchstabe allein, s.
+; PatListe1.frm), dazu die Tasten, die es nur an einigen dieser Stellen gibt
 Func TastenTabelle()
-	Local $t = StringFormat("%-50s%-16s%s", "Aktion", "Medical Office", "Patientenlaufzettel") & @CRLF & _
-			StringFormat("%-50s%-16s%s", "------", "--------------", "-------------------") & @CRLF
+	Local $f = "%-40s%-15s%-20s%-17s%s", $s = ChrW(8211)
+	Local $t = StringFormat($f, "Aktion", "Medical Office", "Laufzettel", "FreeCmd/Explorer", "Laborliste") & @CRLF & _
+			StringFormat($f, "------", "--------------", "----------", "----------------", "----------") & @CRLF
 	For $i = 0 To UBound($gAufrufe) - 1
-		Local $k = $gAufrufe[$i][0], $lz = ChrW(8211), $b = StringRight($k, 1)
+		Local $k = $gAufrufe[$i][0], $lz = $s, $b = StringRegExpReplace($k, "^.*\+", ""), $bef = $gAufrufe[$i][3]
+		Local $umsch = $gAufrufe[$i][2]
 		If $k = "Strg+Umsch+P" Then
 			$lz = "Alt+P, Alt+Umsch+P"
-		ElseIf $gAufrufe[$i][3] = "Zucker" Then
+		ElseIf $bef = "Zucker" Then
 			$lz = "Alt+Z"
-		ElseIf StringLeft($k, 11) <> "Strg+Umsch+" And StringInStr("OAI", $b) Then
+		ElseIf Not $umsch And $b = ChrW(220) Then
+			$lz = "Alt+Umsch+" & ChrW(220)
+		ElseIf Not $umsch And StringInStr("OAI", $b) Then
 			$lz = "Alt+" & $b
-		ElseIf StringLeft($k, 11) <> "Strg+Umsch+" And StringInStr("LDGYES", $b) Then
+		ElseIf Not $umsch And StringInStr("LDGYES", $b) Then
 			$lz = "Alt+Umsch+" & $b
 		EndIf
-		$t &= StringFormat("%-50s%-16s%s", AufrufBeschreibung($gAufrufe[$i][3]), $k, $lz) & @CRLF
+		Local $fc = $s, $art = AufrufArt($bef)
+		If $art <> "" And FremdAufrufNr($gAufrufe[$i][1], $umsch Or $art = "Portal") = $i Then $fc = FremdTasteName($i)
+		Local $lab = $s
+		If StringRegExp($bef, "(?i)dateilese\.exe""?\s+plz\b") Then $lab = "p, Enter"
+		If StringRegExp($bef, "(?i)dateilese\.exe""?\s+nplz\b") Then $lab = "Umsch+p"
+		If StringRegExp($bef, "(?i)dateilese\.exe""?\s+ab\b") Then $lab = "a"
+		If StringRegExp($bef, "(?i)dateilese\.exe""?\s+vonmo\b") Then $lab = ChrW(252)
+		If StringRegExp($bef, "(?i)fcaufruf\.exe") Then $lab = "i"
+		If $bef = "Portal:Labor" Then $lab = "o"
+		Local $text = AufrufBeschreibung($bef)
+		; zu lang: ohne die Klammer am Ende, sonst die kurze Bezeichnung
+		If StringLen($text) > 39 Then
+			Local $kl = StringInStr($text, " (", 0, -1)
+			$text = ($kl > 1 And $kl <= 40) ? StringLeft($text, $kl - 1) : AufrufKurz($bef)
+		EndIf
+		If DoppelBar("Aufruf:" & $i) Then $text = StringRegExpReplace($text, " im Firefox$", "") & " (2x: herunterl.)"
+		$t &= StringFormat($f, StringLeft($text, 39), $k, $lz, $fc, $lab) & @CRLF
 	Next
-	Local $nur[8][3] = [["Explorer mit dem Patientenordner p:\dok\<Pat_id>", "Strg+Alt+D", "Strg+Alt+D"], _
-			["Patient in Medical Office " & ChrW(246) & "ffnen (Knopf MO)", ChrW(8211), "Alt+M"], _
-			["einzelnes Zuckerportal der Markierung", ChrW(8211), "Klick auf die Markierung"], _
-			["Medikationsverlauf", ChrW(8211), "Alt+Umsch+M"], _
-			["Bez" & ChrW(252) & "ge / E-Mail-Adresse", ChrW(8211), "Alt+B / Alt+E"], _
-			["nach oben / zur KG (Ausdruck ab dort)", ChrW(8211), "Alt+T / Alt+Umsch+K"], _
-			["anwesend, Vorbereiter, Behandler; Felder MA, Bh", ChrW(8211), "Alt+W/R, V, N/.; Alt+:, Alt+H"], _
-			["Laufzettel-Listen Vorb./Beh./Fertig/alle; voriger", ChrW(8211), "Alt+1/2/3, Alt+" & ChrW(220) & "; Alt+L"]]
+	Local $nur[10][5] = [["Patient in Medical Office " & ChrW(246) & "ffnen", "Tagesliste: v", "Alt+M", "Alt+M, Alt+V", "m, v, Leertaste"], _
+			["Explorer mit dem Patientenordner", "Strg+Alt+D", "Strg+Alt+D", "Strg+Alt+D", "Strg+Alt+D"], _
+			["Sprungmen" & ChrW(252) & " (alle Ziele zum Patienten)", "Strg+Alt+J", "Strg+Alt+J", "Strg+Alt+J", "Strg+Alt+J"], _
+			["einzelnes Zuckerportal der Markierung", $s, "Klick darauf", $s, $s], _
+			["Medikationsverlauf", $s, "Alt+Umsch+M", $s, $s], _
+			["Bez" & ChrW(252) & "ge / E-Mail-Adresse", $s, "Alt+B / Alt+E", $s, $s], _
+			["nach oben / zur KG (Ausdruck ab dort)", $s, "Alt+T/Alt+Umsch+K", $s, $s], _
+			["anwesend, Vorb., Beh.; Felder MA, Bh", $s, "Alt+W/R,V,N/.;:,H", $s, $s], _
+			["Laufzettel-Listen Vorb./Beh./Fertig", $s, "Alt+1/2/3", $s, $s], _
+			["alle Laufzettel; voriger Laufzettel", $s, "Alt+" & ChrW(220) & "; Alt+L", $s, $s]]
 	For $i = 0 To UBound($nur) - 1
-		$t &= StringFormat("%-50s%-16s%s", $nur[$i][0], $nur[$i][1], $nur[$i][2]) & @CRLF
+		$t &= StringFormat($f, $nur[$i][0], $nur[$i][1], $nur[$i][2], $nur[$i][3], $nur[$i][4]) & @CRLF
 	Next
 	Return StringTrimRight($t, 2)
 EndFunc
@@ -6751,7 +6834,13 @@ Func Explorer()
 		$pid = MOPatNr($nach, $vor, $geb)
 		If @error Then Return Meldung("Patientennummer von " & $vor & " " & $nach & " nicht eindeutig (" & $pid & ")")
 	EndIf
-	Local $vz = StringRegExpReplace(Einst("Dokumente", "Dok", "p:\dok"), "\\$", "") & "\" & $pid
+	Return ExplorerOeffnen($pid)
+EndFunc
+
+; 6.12.26: Explorer mit dem Dokumentenordner Dok\<Pat_id> (aus Explorer, auch aus FreeCommander und dem Sprungmenue)
+Func ExplorerOeffnen($pid)
+	If Int($pid) <= 0 Then Return Meldung("Patientennummer unbekannt")
+	Local $vz = StringRegExpReplace(Einst("Dokumente", "Dok", "p:\dok"), "\\$", "") & "\" & Int($pid)
 	If Not FileExists($vz) Then Return Meldung("Dokumentenordner " & $vz & " (noch) nicht vorhanden")
 	Local $alt = WinList("[CLASS:CabinetWClass]")
 	ShellExecute("explorer.exe", '"' & $vz & '"')
@@ -6785,16 +6874,363 @@ Func ExplorerWaechter(ByRef $alt)
 	WEnd
 EndFunc
 
+; 6.12.26: Zuckerportal-Aufgabe ("Aufruf:Nr" bzw. "Fremd:Nr" mit Portal:... ausser Labor, oder Zucker), bei der ein
+; zweiter schneller Tipp "auch herunterladen" bedeutet; mit [Aufrufe] EinmalTippen=speichern nie (dann ohne Warten)
+Func DoppelBar($a)
+	If $gEinmalSpeichern Then Return False
+	Local $i = -1
+	If StringRegExp($a, "^(Aufruf|Fremd):\d+$") Then $i = Int(StringRegExpReplace($a, "^.*:", ""))
+	If $i < 0 Or $i >= UBound($gAufrufe) Then Return False
+	Return ZuckerPortal($gAufrufe[$i][3]) Or $gAufrufe[$i][3] = "Zucker"
+EndFunc
+
+; Portal:Abschnitt eines Zuckerportals (alle Portale ausser den Onlinebefunden des Labors)
+Func ZuckerPortal($b)
+	Return StringLeft($b, 7) = "Portal:" And StringStripWS(StringTrimLeft($b, 7), 3) <> "Labor"
+EndFunc
+
+; 6.12.26: Art eines Befehls aus [Aufrufe] fuer die Tasten ausserhalb von Medical Office (wie im Patientenlaufzettel):
+; "Portal" = Zuckerportale und Smart Pix (Alt+Umsch+Buchstabe), "Programm" = Befehlszeile mit {pat}, Onlinebefunde,
+; Zucker (Alt+Buchstabe), "" = nicht patientenbezogen (Skripte, Smart Pix-Abgleich, Datum, Typ)
+Func AufrufArt($b)
+	If $b = "SmartPix" Then Return "Portal"
+	If StringLeft($b, 7) = "Portal:" Then Return ZuckerPortal($b) ? "Portal" : "Programm"
+	If $b = "Zucker" Or StringInStr($b, "{pat}") Then Return "Programm"
+	Return ""
+EndFunc
+
+; 6.12.26: Nummer in $gAufrufe zu Alt[+Umsch]+Taste im FreeCommander/Explorer, -1 ohne: Alt+Buchstabe = Strg+Buchstabe
+; fuer Programme, Onlinebefunde und Zucker, Alt+Umsch+Buchstabe = Strg+Umsch+Buchstabe (z.B. Laufzettel neu), sonst
+; Strg+Buchstabe fuer Zuckerportale und Smart Pix (Alt+D bleibt so im Explorer die Adresszeile) und fuer Strg+Ue
+; (im Laufzettel ist Alt+Ue belegt, dort Alt+Umsch+Ue)
+Func FremdAufrufNr($vk, $umsch)
+	For $runde = ($umsch ? 1 : 2) To 2
+		For $i = 0 To UBound($gAufrufe) - 1
+			If $gAufrufe[$i][1] <> $vk Or $gAufrufe[$i][2] <> ($runde = 1) Then ContinueLoop
+			Local $art = AufrufArt($gAufrufe[$i][3])
+			If $art = "" Then ContinueLoop
+			If $runde = 1 Then
+				If $art = "Programm" Then Return $i
+				ContinueLoop
+			EndIf
+			If $umsch = ($art = "Portal") Or ($umsch And $vk = $gUeVk) Then Return $i
+		Next
+	Next
+	Return -1
+EndFunc
+
+; Taste zu $gAufrufe[$i] ausserhalb von Medical Office (Sprungmenue, Einblendung)
+Func FremdTasteName($i)
+	Local $b = StringRegExpReplace($gAufrufe[$i][0], "^.*\+", "")
+	If AufrufArt($gAufrufe[$i][3]) = "Portal" Or $gAufrufe[$i][2] Then Return "Alt+Umsch+" & $b
+	Return "Alt+" & $b
+EndFunc
+
+; 6.12.26: Aufgabe zu einer Taste im FreeCommander/Explorer mit erkanntem Patienten (im Hook, s. FremdPruefen):
+; Alt+M bzw. Alt+V Patient in Medical Office, Alt[+Umsch]+Buchstabe s. FremdAufrufNr (nicht in Eingabefeldern wie
+; Umbenennen oder Adresszeile), Strg+Alt+D Explorer, Strg+Alt+J Sprungmenue; "" = Taste geht normal weiter
+Func FremdTaste($vk)
+	If _WinAPI_GetForegroundWindow() <> $gFremdHwnd Then Return ""
+	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then Return ""
+	If Gedrueckt(0x5B) Or Gedrueckt(0x5C) Then Return ""
+	Local $umsch = Gedrueckt(0x10)
+	If StrgAlt() Then
+		If $umsch Then Return ""
+		If $vk = 0x44 Then Return "Fremd:Explorer"
+		If $vk = 0x4A Then Return "Fremd:Menue"
+		Return ""
+	EndIf
+	If Not AltAllein() Then Return ""
+	Local $was = ""
+	If ($vk = 0x4D Or $vk = 0x56) And Not $umsch Then
+		$was = "MO"
+	Else
+		Local $i = FremdAufrufNr($vk, $umsch)
+		If $i < 0 Then Return ""
+		$was = $i
+	EndIf
+	If TextFokus() Then Return ""
+	Return "Fremd:" & $was
+EndFunc
+
+; 6.12.26: Adlib (300 ms): ist ein FreeCommander- oder Explorer-Fenster vorn, nach jedem Titelwechsel den Patienten
+; seines Ordners feststellen (FremdErmitteln), damit der Hook schnell entscheiden kann; nebenbei die Titel-Einstellung
+; des FreeCommanders pruefen, sobald keiner laeuft
+Func FremdPruefen()
+	If TimerDiff($gFCTitelGeprueft) > 60000 Then FCTitelEinstellen()
+	Local $h = _WinAPI_GetForegroundWindow(), $kl = _WinAPI_GetClassName($h), $ort = ""
+	If StringLeft($kl, 13) = "FreeCommander" Then $ort = "FC"
+	If $kl = "CabinetWClass" Then $ort = "Explorer"
+	If $ort = "" Then
+		$gFremdOrt = ""
+		$gFremdHwnd = 0
+		Return
+	EndIf
+	Local $t = WinGetTitle($h)
+	If $h = $gFremdHwnd And $t = $gFremdTitel And $gFremdOrt = $ort Then Return
+	$gFremdHwnd = $h
+	$gFremdTitel = $t
+	$gFremdOrt = $ort
+	FremdErmitteln($h, $ort)
+EndFunc
+
+; Patient zum Ordner des Fensters $h ("FC" bzw. "Explorer"): $gFremdPid aus Dok\<Pat_id> (auch Unterordner; ebenso
+; unter [Dokumente] DokUNC=), $gFremdName aus Dok\<Nachname, Vorname, TT.MM.JJJJ> (so legt DokEinordnen ohne
+; Datenbank an), $gFremdAuswahl in der Ablage der Downloads (Patient dann aus dem Namen der markierten Datei)
+Func FremdErmitteln($h, $ort)
+	$gFremdPid = 0
+	$gFremdName = ""
+	$gFremdAuswahl = False
+	Local $pfad = StringRegExpReplace(FremdPfad($h, $ort), "\\+$", "")
+	If $pfad = "" Then Return
+	Local $rest = ""
+	For $w0 In StringSplit(Einst("Dokumente", "Dok", "p:\dok") & "|" & Einst("Dokumente", "DokUNC", "\\linux1\daten\Patientendokumente\dok"), "|", 2)
+		Local $w = StringRegExpReplace(StringStripWS($w0, 3), "\\+$", "")
+		If $w <> "" And StringLeft($pfad & "\", StringLen($w) + 1) = $w & "\" Then $rest = StringMid($pfad, StringLen($w) + 2)
+	Next
+	If $rest <> "" Then
+		Local $ordner = StringRegExpReplace($rest, "\\.*$", "")
+		If StringRegExp($ordner, "^\d{1,9}$") Then
+			$gFremdPid = Int($ordner)
+		ElseIf StringRegExp($ordner, "^[^,]+, [^,]+, \d\d\.\d\d\.\d{4}$") Then
+			$gFremdName = $ordner
+		EndIf
+		Return
+	EndIf
+	For $s In StringSplit("Labor|LibreView|Dexcom|Glooko|YourLoops|EasyView|Tidepool", "|", 2)
+		Local $a = StringRegExpReplace(Einst($s, "Ablage", ""), "\\+$", "")
+		If $a <> "" And $a = $pfad Then $gFremdAuswahl = True
+	Next
+EndFunc
+
+; Ordner des FreeCommander- bzw. Explorer-Fensters $h, "" wenn nicht feststellbar. FreeCommander: aus dem Titel
+; "<Pfad der aktiven Seite> - FreeCommander XE" (s. FCTitelEinstellen; zeigt er nur den Ordnernamen, gilt nichts);
+; Explorer: ueber Shell.Application, bei mehreren Reitern (Windows 11) der, dessen Name vorn im Fenstertitel steht
+Func FremdPfad($h, $ort)
+	If $ort = "FC" Then
+		Local $m = StringRegExp(WinGetTitle($h), "^(.+?) - FreeCommander", 1)
+		If @error Then Return ""
+		If Not StringRegExp($m[0], "^(?:[A-Za-z]:\\|\\\\)") Then Return ""
+		Return $m[0]
+	EndIf
+	$gComFehler = ""
+	Local $sh = ObjCreate("Shell.Application")
+	If Not IsObj($sh) Then Return ""
+	Local $t = WinGetTitle($h), $p = ""
+	For $w In $sh.Windows()
+		If Int($w.HWND) <> Int($h) Then ContinueLoop
+		Local $q = $w.Document.Folder.Self.Path, $n = $w.LocationName
+		If $gComFehler <> "" Then
+			$gComFehler = ""
+			ContinueLoop
+		EndIf
+		If $p = "" Or ($n <> "" And StringLeft($t, StringLen($n)) = $n) Then $p = $q
+	Next
+	Return $p
+EndFunc
+
+; 6.12.26: der FreeCommander soll im Fenstertitel den ganzen Pfad der aktiven Seite zeigen ([Form]
+; MainWindowTitle=[path] statt der Voreinstellung [folder]), sonst ist ein Patientenordner nicht sicher zu erkennen
+; (ein Ordner "2026" in p:\eingelesen saehe aus wie eine Pat_id). Nur, solange kein FreeCommander laeuft (er schreibt
+; seine INI beim Beenden zurueck); die INI ist UTF-8, daher als Text ersetzt statt mit IniWrite (s. FCAufruf).
+; [Dokumente] FCPfadTitel=0 laesst sie unberuehrt
+Func FCTitelEinstellen()
+	$gFCTitelGeprueft = TimerInit()
+	If Einst("Dokumente", "FCPfadTitel", "1") <> "1" Or ProcessExists("FreeCommander.exe") Then Return
+	Local $ini = @LocalAppDataDir & "\FreeCommanderXE\Settings\FreeCommander.ini"
+	If Not FileExists($ini) Then Return
+	Local $enc = FileGetEncoding($ini), $f = FileOpen($ini, 0 + $enc)
+	If $f = -1 Then Return
+	Local $s = FileRead($f)
+	FileClose($f)
+	If Not StringRegExp($s, "(?m)^MainWindowTitle=\[folder\]\r?$") Then Return
+	$s = StringRegExpReplace($s, "(?m)^MainWindowTitle=\[folder\](\r?)$", "MainWindowTitle=[path]$1")
+	$f = FileOpen($ini, 2 + $enc)
+	If $f = -1 Then Return
+	FileWrite($f, $s)
+	FileClose($f)
+	Protokoll("FreeCommander: Fenstertitel auf den ganzen Pfad umgestellt (MainWindowTitle=[path])")
+EndFunc
+
+; 6.12.26: "Fremd:..." (Taste im FreeCommander/Explorer, s. FremdTaste): Patient zum Ordner frisch feststellen, in der
+; Ablage der Downloads aus der ersten markierten Datei "Nachname, Vorname, TT.MM.JJJJ, ..." (so benennt MOReiter die
+; Berichte), Name und Geburtsdatum zur Pat_id aus Medical Office; dann FremdAusfuehren
+Func FremdAufruf($was)
+	Local $h = _WinAPI_GetForegroundWindow()
+	If Not ModifierLos() Then Return Meldung("Alt bitte loslassen")
+	If $h <> $gFremdHwnd Or $gFremdOrt = "" Then Return False
+	Local $ort = $gFremdOrt
+	FremdErmitteln($h, $ort)
+	Local $pid = $gFremdPid, $nach = "", $vor = "", $geb = "", $name = $gFremdName
+	If $pid Then
+		If Not MOPatDatenNr($pid, $nach, $vor, $geb) Then Return Meldung("Patient " & $pid & " nicht in Medical Office gefunden (Datenbank erreichbar?)")
+	Else
+		If $gFremdAuswahl Then
+			Local $dateien = ($ort = "FC") ? BmpFCAuswahl() : BmpExplorerAuswahl()
+			If Not @error Then
+				For $d In $dateien
+					Local $dn = StringRegExpReplace($d, "^.*\\", "")
+					If StringRegExp($dn, "^[^,\\]+, [^,\\]+, \d\d\.\d\d\.\d{4}") Then
+						$name = $dn
+						ExitLoop
+					EndIf
+				Next
+			EndIf
+		EndIf
+		Local $m = StringRegExp($name, "^([^,]+), ([^,]+), (\d\d\.\d\d\.\d{4})", 1)
+		If @error Then Return Meldung("Kein Patient erkannt: Ordner p:\dok\<Pat_id> oder markierte Datei ""Nachname, Vorname, TT.MM.JJJJ, ...""")
+		$nach = StringStripWS($m[0], 3)
+		$vor = StringStripWS($m[1], 3)
+		$geb = $m[2]
+		$pid = MOPatNr($nach, $vor, $geb)
+		If @error Then $pid = 0
+	EndIf
+	If $was = "Menue" Then Return SprungMenue("Fremd", Int($pid), $nach, $vor, $geb)
+	Return FremdAusfuehren($was, Int($pid), $nach, $vor, $geb)
+EndFunc
+
+; 6.12.26: fuehrt $was fuer einen bekannten Patienten aus (aus FreeCommander/Explorer und aus dem Sprungmenue ausserhalb
+; von Medical Office): "MO" Patient in Medical Office oeffnen, "Explorer" dessen Dokumentenordner, sonst die Nummer in
+; $gAufrufe wie ein Link vom Laufzettel (in einer Link-Instanz gilt deren Patient schon)
+Func FremdAusfuehren($was, $pid, $nach, $vor, $geb)
+	If $was = "MO" Then Return MOOeffnen($pid)
+	If $was = "Explorer" Then Return ExplorerOeffnen($pid)
+	Local $i = Int($was)
+	If $i < 0 Or $i >= UBound($gAufrufe) Then Return False
+	Local $warLink = $gLink
+	If Not $warLink Then
+		$gFremd = True
+		$gLinkNach = $nach
+		$gLinkVor = $vor
+		$gLinkGeb = $geb
+		$gLinkPid = ($pid > 0) ? String($pid) : ""
+	EndIf
+	Local $r = ($gAufrufe[$i][3] = "Zucker") ? Zucker() : AufrufBefehl($gAufrufe[$i][0], $gAufrufe[$i][3])
+	If Not $warLink Then
+		$gFremd = False
+		$gLinkNach = ""
+		$gLinkVor = ""
+		$gLinkGeb = ""
+		$gLinkPid = ""
+	EndIf
+	Return $r
+EndFunc
+
+; 6.12.26: Patient in Medical Office oeffnen ueber den Link "oeffnemo:<Pat_id>" (Dateilese, wie Alt+M im Laufzettel)
+Func MOOeffnen($pid)
+	If Int($pid) <= 0 Then Return Meldung("Patientennummer unbekannt, Medical Office kann den Patienten nicht oeffnen")
+	ShellExecute("oeffnemo:" & Int($pid))
+	If @error Then Return Meldung("Link oeffnemo: nicht eingerichtet (Dateilese)")
+	Return True
+EndFunc
+
+; 6.12.26: Strg+Alt+J: Menue an der Maus mit allen Zielen fuer den Patienten, jedes mit seinem Buchstaben (Tippen oder
+; Klick waehlt, Esc schliesst). $quelle: "MO" (Zentrale), "Tages" (Tagesuebersicht, Patient der markierten Zeile),
+; "Fremd" (FreeCommander/Explorer) bzw. "Link" (Laufzettel, Listen von Dateilese) mit $pid, $nach, $vor, $geb.
+; Zuckerportale einmal (zeigen) und ohne Buchstaben "herunterladen"; Explorer mit X (D ist Dexcom)
+Func SprungMenue($quelle, $pid = 0, $nach = "", $vor = "", $geb = "")
+	Local $hVorher = _WinAPI_GetForegroundWindow()
+	If Not ModifierLos() Then Return Meldung("Strg und Alt bitte loslassen")
+	Local $mo = ($quelle = "MO" Or $quelle = "Tages")
+	; je Eintrag: Text, Aufgabe ("MO", "Explorer", Nummer in $gAufrufe, mit ":2" herunterladen)
+	Local $e[0][2], $belegt = "|"
+	If $quelle <> "MO" Then SprungDazu($e, $belegt, "M", "Medical Office (Patient " & ChrW(246) & "ffnen)", ($quelle = "Tages") ? "v" : "Alt+M", "MO")
+	For $i = 0 To UBound($gAufrufe) - 1
+		Local $b = $gAufrufe[$i][3]
+		If AufrufArt($b) = "" Or Not AufrufAnwendbar($b) Then ContinueLoop
+		Local $bu = $gAufrufe[$i][2] ? "" : StringRegExpReplace($gAufrufe[$i][0], "^.*\+", "")
+		Local $taste = $mo ? $gAufrufe[$i][0] : FremdTasteName($i), $text = AufrufKurz($b)
+		If DoppelBar("Aufruf:" & $i) Then
+			SprungDazu($e, $belegt, $bu, $text & ": Kurven zeigen", $taste, $i)
+			SprungDazu($e, $belegt, "", $text & ": herunterladen", "2x " & $taste, $i & ":2")
+		Else
+			SprungDazu($e, $belegt, $bu, $text, $taste, $i)
+		EndIf
+		If StringRegExp($b, "(?i)fcaufruf\.exe") And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then _
+				SprungDazu($e, $belegt, "X", "Explorer mit dem Patientenordner", "Strg+Alt+D", "Explorer")
+	Next
+	If Not StringInStr($belegt, "|X|") And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then _
+			SprungDazu($e, $belegt, "X", "Explorer mit dem Patientenordner", "Strg+Alt+D", "Explorer")
+	If UBound($e) = 0 Then Return Meldung("Keine Ziele eingerichtet ([Aufrufe])")
+	Local $mp = MouseGetPos()
+	Local $g = GUICreate("MOReiter-Sprung", 1, 1, $mp[0], $mp[1], $WS_POPUP, BitOR($WS_EX_TOOLWINDOW, $WS_EX_TOPMOST))
+	GUISetState(@SW_SHOW, $g)
+	WinActivate($g)
+	Local $hM = _GUICtrlMenu_CreatePopup()
+	If $quelle = "Fremd" Or $quelle = "Link" Then
+		_GUICtrlMenu_AddMenuItem($hM, $vor & " " & $nach & ", *" & $geb & (($pid > 0) ? " (" & $pid & ")" : ""), 9999)
+		_GUICtrlMenu_SetItemDisabled($hM, 0)
+		_GUICtrlMenu_AddMenuItem($hM, "", 0)
+	EndIf
+	For $j = 0 To UBound($e) - 1
+		_GUICtrlMenu_AddMenuItem($hM, $e[$j][0], $j + 1)
+	Next
+	Local $wahl = _GUICtrlMenu_TrackPopupMenu($hM, $g, -1, -1, 1, 1, 2)
+	_GUICtrlMenu_DestroyMenu($hM)
+	GUIDelete($g)
+	If $hVorher Then
+		WinActivate($hVorher)
+		WinWaitActive($hVorher, "", 2)
+	EndIf
+	If $wahl < 1 Or $wahl > UBound($e) Then Return True
+	Local $a = $e[$wahl - 1][1]
+	If StringRight($a, 2) = ":2" Then
+		$gSpeichern = True
+		$a = StringTrimRight($a, 2)
+	EndIf
+	If Not $mo Then Return FremdAusfuehren($a, $pid, $nach, $vor, $geb)
+	If $a = "Explorer" Then Return Explorer()
+	; Tagesuebersicht: v wie in Medical Office selbst (Patient der markierten Zeile in der Zentrale)
+	If $a = "MO" Then
+		Send("v")
+		Return True
+	EndIf
+	Return Aufruf(Int($a))
+EndFunc
+
+; Eintrag fuers Sprungmenue: "&B   Text<Tab>Taste"; der Buchstabe nur, wenn er noch frei ist (sonst eingerueckt, nur
+; mit Pfeiltasten oder Maus zu waehlen)
+Func SprungDazu(ByRef $e, ByRef $belegt, $bu, $text, $taste, $aufgabe)
+	If $bu <> "" And StringInStr($belegt, "|" & $bu & "|") Then $bu = ""
+	If $bu <> "" Then $belegt &= $bu & "|"
+	Local $n = UBound($e)
+	ReDim $e[$n + 1][2]
+	$e[$n][0] = (($bu = "") ? "      " : "&" & $bu & "    ") & $text & @TAB & $taste
+	$e[$n][1] = String($aufgabe)
+EndFunc
+
+; 6.12.26: Schildchen am rechten Rand des FreeCommander-/Explorer-Fensters mit erkanntem Patienten (Strg+Alt halten)
+Func FremdPositionen($hWnd, ByRef $pos)
+	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then Return
+	Local $f = WinGetPos($hWnd)
+	If @error Then Return
+	Local $rechts = $f[0] + $f[2] - 18, $y = $f[1] + 120, $unten = $f[1] + $f[3] - 18
+	If $gFremdAuswahl Then RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei")
+	RandSchild($pos, $rechts, $y, "Alt+M Medical Office")
+	For $i = 0 To UBound($gAufrufe) - 1
+		If $y > $unten Then ExitLoop
+		Local $b = $gAufrufe[$i][3]
+		If AufrufArt($b) = "" Or Not AufrufAnwendbar($b) Then ContinueLoop
+		; nur Tasten, die hier auch wirken (FremdAufrufNr findet zu ihnen diesen Eintrag)
+		Local $umsch = (AufrufArt($b) = "Portal" Or $gAufrufe[$i][2])
+		If FremdAufrufNr($gAufrufe[$i][1], $umsch) <> $i Then ContinueLoop
+		RandSchild($pos, $rechts, $y, FremdTasteName($i) & " " & AufrufKurz($b) & (DoppelBar("Aufruf:" & $i) ? " (2x: herunterladen)" : ""))
+	Next
+	$y += 18
+	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
+EndFunc
+
 Func Portal($s)
 	; Zusatzfunktion fuer ein bestimmtes Portal, nur mit Eintrag in der INI
 	Local $portal = Einst($s, "Url", "")
 	If $portal = "" Then Return Meldung($s & " nicht eingerichtet ([" & $s & "] Url= in der INI, siehe Hilfe)")
 	$gPortalPid = $gLinkPid
 	Local $hMO = WinGetHandle($MOFenster)
-	If @error And Not $gLink Then Return MOStarten()
+	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg und Alt bitte loslassen")
 	Local $nach, $vor, $geb
-	If Not $gLink And TagesAktiv() Then
+	If Not ($gLink Or $gFremd) And TagesAktiv() Then
 		; aus der Tagesuebersicht: Patient der markierten Zeile
 		Local $tfehler = TagesPatient($nach, $vor, $geb)
 		If $tfehler <> "" Then Return Meldung($tfehler)
@@ -7128,8 +7564,11 @@ EndFunc
 ; schickt den Auftrag ans Portal und verfolgt ihn; @extended = 1: keine Antwort vom Benutzerskript
 Func PortalAuftrag($s, $portal, $nach, $vor, $geb)
 	Local $nr = Random(1000, 9999, 1)
-	; Art je PC: auf den in SpeichernAuf= genannten PCs "speichern" (z.B. Dexcom: Bericht als PDF), sonst Art=
-	Local $art = PCInListe(Einst($s, "SpeichernAuf", "")) ? "speichern" : Einst($s, "Art", "")
+	; 6.12.26: Art "zeigen" (einmal getippt: nur bis zu den Kurven) bzw. "speichern" (zweimal getippt: auch herunterladen);
+	; Dexcom: ist SpeichernAuf= gesetzt, auf den anderen PCs statt dessen "interaktiv" (interaktive Berichte, von dort
+	; herunterladen, wie bis 5.12.26 auf diesen PCs); das Benutzerskript des Labors kennt keine Art
+	Local $sp = Einst($s, "SpeichernAuf", ""), $art = "zeigen"
+	If $gSpeichern Then $art = ($sp = "" Or PCInListe($sp)) ? "speichern" : "interaktiv"
 	Local $url = $portal & "#mor=" & UrlKodiert($nach) & ";" & UrlKodiert($vor) & ";" & UrlKodiert($geb) & ";" _
 			& UrlKodiert(Einst($s, "Kennung", "")) & ";" & $nr & ";" & UrlKodiert(@ComputerName) & ";" _
 			& UrlKodiert($art) & ";" & UrlKodiert(Einst($s, "Tage", ""))
@@ -7236,6 +7675,10 @@ Func PortalAuftrag($s, $portal, $nach, $vor, $geb)
 				Return PortalDrucken($s, $hFF, $nach, $vor, $geb, $zeitraum)
 			; "gedruckt" kann "fertig" so schnell folgen, dass dieses nie im Titel zu sehen war
 			Case "fertig", "gedruckt"
+				AblageMerken($s, $nach, $vor, $geb, $zeitraum)
+				Return True
+			; 6.12.26: nur gezeigt; ein danach von Hand heruntergeladener Bericht wird trotzdem abgelegt
+			Case "gezeigt"
 				AblageMerken($s, $nach, $vor, $geb, $zeitraum)
 				Return True
 			Case "liste"
@@ -7750,19 +8193,25 @@ Func LinkAusfuehren($url)
 	; nur diese Befehle: eine fremde Seite soll ueber den Link keine beliebigen Befehlszeilen starten koennen, bei
 	; "Taste:" nur die in [Aufrufe] eingetragenen
 	; "Zucker:Pat_id" (neuere Laufzettel), sonst sucht DokEinordnen die Patientennummer in Medical Office
-	Local $bef = StringRegExp(UrlDekodiert($t[0]), "(?i)^(Zucker|Taste:(Strg\+(?:Umsch\+)?[A-Z]))(?::(\d+))?$", 1)
+	; 6.12.26: "Zucker2", "Taste2" = zweimal getippt (Zuckerportale auch herunterladen); Strg+Ue usw. fuer Umlaute;
+	; "Menue" = Sprungmenue mit dem Patienten des Links
+	Local $bef = StringRegExp(UrlDekodiert($t[0]), "(?i)^(Zucker(2?)|Taste(2?):(Strg\+(?:Umsch\+)?(?:Ae|Oe|Ue|[A-Z]))|Menue)(?::(\d+))?$", 1)
 	If @error Then Return Meldung("MOReiter-Link: unbekannter Befehl " & UrlDekodiert($t[0]))
-	If UBound($bef) > 2 Then $gLinkPid = String($bef[2])
+	If UBound($bef) > 4 Then $gLinkPid = String($bef[4])
+	$gSpeichern = $gEinmalSpeichern Or (UBound($bef) > 1 And $bef[1] = "2") Or (UBound($bef) > 2 And $bef[2] = "2")
 	$gLinkNach = StringStripWS(UrlDekodiert($t[1]), 3)
 	$gLinkVor = StringStripWS(UrlDekodiert($t[2]), 3)
 	$gLinkGeb = UrlDekodiert($t[3])
 	If $gLinkNach = "" Or Not StringRegExp($gLinkGeb, "^\d\d\.\d\d\.\d{4}$") Then Return Meldung("MOReiter-Link: Name oder Geburtsdatum fehlt: " & $url)
-	If $bef[0] <> "Zucker" Then
+	If $bef[0] = "Menue" Then Return SprungMenue("Link", Int($gLinkPid), $gLinkNach, $gLinkVor, $gLinkGeb)
+	If StringLeft($bef[0], 6) <> "Zucker" Then
+		Local $vk, $umsch, $tname
+		If Not AufrufTaste($bef[3], $vk, $umsch, $tname) Then Return Meldung("MOReiter-Link: unbekannte Taste " & $bef[3])
 		For $i = 0 To UBound($gAufrufe) - 1
 			; Strg+Z (Zucker) braucht die Markierungen, die bringt nur der Zucker-Link mit
-			If $gAufrufe[$i][0] = $bef[1] And $gAufrufe[$i][3] <> "Zucker" Then Return AufrufBefehl($gAufrufe[$i][0], $gAufrufe[$i][3])
+			If $gAufrufe[$i][0] = $tname And $gAufrufe[$i][3] <> "Zucker" Then Return AufrufBefehl($gAufrufe[$i][0], $gAufrufe[$i][3])
 		Next
-		Return Meldung("MOReiter-Link: " & $bef[1] & " ist in [Aufrufe] nicht eingetragen")
+		Return Meldung("MOReiter-Link: " & $tname & " ist in [Aufrufe] nicht eingetragen")
 	EndIf
 	If UBound($t) < 5 Then Return Meldung("MOReiter-Link unvollstaendig: " & $url)
 	For $m In StringSplit($t[4], "|", 2)
@@ -7812,7 +8261,7 @@ EndFunc
 ; Nachname, Vorname und Geburtsdatum aus der Seite "Personalien" des geoeffneten Patienten; sie liegt
 ; auch ohne F6 (unsichtbar unterhalb) im Fenster, sonst wird sie mit F6 kurz geholt
 Func PatientDaten($hWnd, ByRef $nach, ByRef $vor, ByRef $geb)
-	If $gLink Then
+	If $gLink Or $gFremd Then
 		$nach = $gLinkNach
 		$vor = $gLinkVor
 		$geb = $gLinkGeb

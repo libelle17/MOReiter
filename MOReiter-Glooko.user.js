@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MOReiter Glooko
 // @namespace    https://github.com/libelle17/vb6wurzel
-// @version      1.8
+// @version      1.9
 // @description  Glooko (Praxis): Patient nach Name und Geburtsdatum suchen, PDF-Bericht erstellen und herunterladen (Auftrag von MOReiter, Strg+G)
 // @match        https://*.glooko.com/*
 // @grant        GM_getValue
@@ -18,7 +18,8 @@
 // Herkunft, daher wird der Auftrag zusaetzlich im Speicher von Tampermonkey abgelegt und auf der anderen Seite
 // abgeholt (hoechstens 2 min seit dem letzten Schritt). Ablauf: Patientensuche, Zeile mit Name und Geburtsdatum, "PDF-Bericht
 // erstellen", "PDF erstellen", das angezeigte PDF wird als VornameNachname_Glooko_TT-MM-JJJJ.pdf heruntergeladen
-// (MOReiter verschiebt es mit [Glooko] Ablage=/Datei=). Fortschritt im Seitentitel "MOR:Nr:Zustand":
+// (MOReiter verschiebt es mit [Glooko] Ablage=/Datei=). Art "zeigen" (Strg+G einmal getippt): nur bis zur
+// Patientenseite mit den Kurven, Zustand "gezeigt"; "speichern" (zweimal getippt) bzw. leer: mit PDF. Fortschritt im Seitentitel "MOR:Nr:Zustand":
 //   passwort / passworttippen / anmelden / anmeldefehler   Anmeldung (hoechstens ein Versuch je Auftrag)
 //   suche, patient, enter (MOReiter soll Enter druecken), fertig (PDF wird angezeigt), gedruckt (heruntergeladen),
 //   nichts, fehler ...
@@ -294,6 +295,8 @@
   function patientSeite(a) {
     var b = $('#create-pdf');
     if (!sichtbar(b)) return false;
+    // 6.12.26: nur zeigen: die Patientenseite mit den Kurven ist offen
+    if (a.art == 'zeigen') { titel(a, 'gezeigt'); erledigt(); return true; }
     if (seit(a, 'pdfErstellt') >= 0) { titel(a, 'fertig'); return true; }
     titel(a, 'patient');
     if (einmal(a, 'berichtKlick')) klicke(b);
