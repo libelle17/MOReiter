@@ -405,6 +405,8 @@ Global $gFremd = False
 ; TT.MM.JJJJ" (Dok-Ordner ohne Pat_id), True in der Ablage der Downloads (p:\, Patient aus der markierten Datei)
 Global $gFremdHwnd = 0, $gFremdTitel = "", $gFremdOrt = "", $gFremdPid = 0, $gFremdName = "", $gFremdAuswahl = False
 Global $gFCTitelGeprueft = 0
+; 9.12.26: Explorer-Fenster mit einem Patientenordner: Fensternummer (Text) -> TimerInit seit dem ersten Sehen (DokFensterZu)
+Global $gDokFenster = ObjCreate("Scripting.Dictionary")
 ; 6.12.26: Zuckerportale einmal getippt nur zeigen, zweimal schnell (innerhalb [Aufrufe] DoppelZeit= ms) auch
 ; herunterladen; $gSpeichern gilt fuer den laufenden Aufruf, $gDoppelAufgabe wartet auf den zweiten Tipp;
 ; [Aufrufe] EinmalTippen=speichern: schon ein Tipp laedt herunter ($gEinmalSpeichern, dann ohne Warten)
@@ -469,6 +471,8 @@ AdlibRegister("NeustartPruefen", 250)
 ; 6.12.26: Patient im vorderen FreeCommander/Explorer fuer Alt+Buchstabe merken
 FCTitelEinstellen()
 AdlibRegister("FremdPruefen", 300)
+; 9.12.26: Explorer-Fenster mit Patientenordnern nach [Dokumente] ExplorerZu= Minuten schliessen, gleich wer sie geoeffnet hat
+AdlibRegister("DokFensterZu", 60000)
 ; Strg+Alt+Esc auch als Hotkey des Systems: haengt MOReiter in einer Aufgabe, hat Windows den Hook evtl.
 ; schon abgehaengt (dann kaeme Alt+Esc, Fensterwechsel, durch); laeuft der Hook, schluckt er die Taste vorher
 HotKeySet("^!{ESC}", "NeustartTaste")
@@ -6890,6 +6894,89 @@ Func ExplorerWaechter(ByRef $alt)
 		Next
 		Sleep(100)
 	WEnd
+EndFunc
+
+; 9.12.26: Adlib (jede Minute): Explorer-Fenster, deren Reiter alle einen Patientenordner (Dok\... bzw. DokUNC\...)
+; zeigen, nach [Dokumente] ExplorerZu= Minuten (Vorgabe 60, 0 = nie) schliessen. Ergaenzt den Waechter von Expaufruf.exe
+; (ExplorerWaechter), der je Fenster gestartet wird und dem Fenster schon mal verloren geht (am 9.12.26 standen
+; Patientenordner vom Vortag ohne Waechter offen), und erfasst auch Fenster, die anders geoeffnet wurden. Gezaehlt wird
+; ab dem ersten Sehen, nach einem Neustart von MOReiter also ab dann; wechselt ein Fenster aus dem Patientenordner
+; heraus, beginnt die Zeit neu. Wie dort bleibt ein Fenster offen, solange es vorn ist und in den letzten 5 Minuten
+; Maus oder Tastatur benutzt wurden.
+Func DokFensterZu()
+	Local $min = Number(Einst("Dokumente", "ExplorerZu", "60"))
+	If $min <= 0 Then Return
+	Local $wurzeln[0]
+	For $w0 In StringSplit(Einst("Dokumente", "Dok", "p:\dok") & "|" & Einst("Dokumente", "DokUNC", "\\linux1\daten\Patientendokumente\dok"), "|", 2)
+		Local $w = StringRegExpReplace(StringStripWS($w0, 3), "\\+$", "")
+		If $w = "" Then ContinueLoop
+		ReDim $wurzeln[UBound($wurzeln) + 1]
+		$wurzeln[UBound($wurzeln) - 1] = $w
+	Next
+	; je Fenster (Nummer als Text: Zahlen als Schluessel findet das Dictionary nicht wieder): True, wenn alle seine Reiter in einem Patientenordner stehen; dazu der Ordner des ersten
+	Local $jetzt = ObjCreate("Scripting.Dictionary"), $ordner = ObjCreate("Scripting.Dictionary")
+	Local $sh = ObjCreate("Shell.Application")
+	If Not IsObj($sh) Then Return
+	; laeuft als Adlib evtl. mitten in einer Aufgabe, die $gComFehler gerade auswertet
+	Local $comVorher = $gComFehler
+	$gComFehler = ""
+	For $f In $sh.Windows()
+		Local $h = String(Int($f.HWND)), $p = $f.Document.Folder.Self.Path
+		If $gComFehler <> "" Or $h = "0" Then
+			$gComFehler = ""
+			ContinueLoop
+		EndIf
+		If _WinAPI_GetClassName(HWnd(Int($h))) <> "CabinetWClass" Then ContinueLoop
+		Local $dok = False, $rest = ""
+		For $w In $wurzeln
+			If StringLeft($p, StringLen($w) + 1) = $w & "\" And StringLen($p) > StringLen($w) + 1 Then
+				$dok = True
+				$rest = StringMid($p, StringLen($w) + 2)
+			EndIf
+		Next
+		If $jetzt.Exists($h) Then
+			$jetzt.Item($h) = $jetzt.Item($h) And $dok
+		Else
+			$jetzt.Item($h) = $dok
+			$ordner.Item($h) = $rest
+		EndIf
+	Next
+	$gComFehler = $comVorher
+	For $h In $gDokFenster.Keys()
+		If Not $jetzt.Exists($h) Then
+			$gDokFenster.Remove($h)
+		ElseIf Not $jetzt.Item($h) Then
+			$gDokFenster.Remove($h)
+		EndIf
+	Next
+	Local $vorn = String(Int(_WinAPI_GetForegroundWindow()))
+	For $h In $jetzt.Keys()
+		If Not $jetzt.Item($h) Then ContinueLoop
+		If Not $gDokFenster.Exists($h) Then
+			$gDokFenster.Item($h) = TimerInit()
+			ContinueLoop
+		EndIf
+		If TimerDiff($gDokFenster.Item($h)) < $min * 60000 Then ContinueLoop
+		If $h = $vorn And LeerlaufMs() < 300000 Then ContinueLoop
+		; nur die Nummer des Patientenordners ins Protokoll (Ordner ohne Pat_id tragen den Namen)
+		Local $nr = StringRegExpReplace($ordner.Item($h), "^(\d+)(?:\\.*)?$|^.*$", "$1")
+		Protokoll("Explorer-Fenster " & $h & " mit Patientenordner " & (($nr = "") ? "(ohne Nummer)" : $nr) & " nach " & $min & " min geschlossen")
+		_WinAPI_PostMessage(HWnd(Int($h)), 0x10, 0, 0) ; WM_CLOSE
+		$gDokFenster.Remove($h)
+	Next
+EndFunc
+
+; 9.12.26: Millisekunden seit der letzten Eingabe mit Maus oder Tastatur
+Func LeerlaufMs()
+	Local $t = DllStructCreate("uint;dword")
+	DllStructSetData($t, 1, DllStructGetSize($t))
+	Local $r = DllCall("user32.dll", "bool", "GetLastInputInfo", "struct*", $t)
+	If @error Or Not $r[0] Then Return 0
+	Local $k = DllCall("kernel32.dll", "dword", "GetTickCount")
+	If @error Then Return 0
+	Local $d = $k[0] - DllStructGetData($t, 2)
+	If $d < 0 Then $d += 4294967296 ; GetTickCount nach 49 Tagen wieder bei 0
+	Return $d
 EndFunc
 
 ; 6.12.26: Zuckerportal-Aufgabe ("Aufruf:Nr" bzw. "Fremd:Nr" mit Portal:... ausser Labor, oder Zucker), bei der ein
