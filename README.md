@@ -57,6 +57,13 @@ s. `[Allgemein] Zugang=` in `MOReiter-Vorgaben.ini`):
   Vorgabetext; trägt ICD-Code, eigenen oder Vorgabetext und die Zusätze (Priorität, Zusatztext, Status, Sicherheit,
   Seite) in die 2. Stufe der Diagnoseerfassung ein, speichert und schließt die Diagnoseerfassung,
 - Accu-Chek Smart Pix: Patient wählen bzw. Patientenliste mit Medical Office abgleichen.
+- **Automatischer Briefversand** (`MOReiter.exe Briefversand <Pat_id>`, für geplante Aufgaben): den in Word bzw.
+  LibreOffice offenen Arztbrief des Patienten einfügen wie b, e, im Briefversand doppelte Empfänger bis auf einen
+  abhaken, Empfangsbestätigung anfordern, Versenden/Drucken, dann in die ePA hochladen; der Patient wird vor jedem
+  Schritt geprüft und der neue Brief-Eintrag in der Datenbank mit der Betreff-Zeile verglichen. `MOReiter.exe MOBereit`
+  beendet ein hängendes Medical Office bzw. startet es und meldet sich mit dem per `MOReiter.exe Kennwort`
+  hinterlegten (verschlüsselten) Kennwort an. Welche Briefe wann verschickt werden, entscheidet das aufrufende Skript
+  der Praxis.
 
 ## 2. Unverschlüsselter Dateispeicher
 

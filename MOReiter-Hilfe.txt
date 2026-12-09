@@ -453,6 +453,23 @@ MOReiter.exe Praxis            fragt, was die Praxis nutzt (Labor, Zuckerportale
                                laufzettel, Einordnen) und welche praxiseigenen Werte gelten (Ablage, Kennungen,
                                Pfade), und schreibt das nach MOReiter-Praxis.ini; Kompilieren.bat ruft es auf,
                                solange es diese Datei noch nicht gibt
+MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>]
+                               automatischer Versand eines Arztbriefs (für geplante Aufgaben): der Brief muss
+                               in Word/LibreOffice offen sein (Titel "..., PID <Pat_id>, Arztbrief vom ...", genau
+                               ein solches Fenster). Öffnet den Patienten, Kartei, fügt den Brief ein wie b, e,
+                               öffnet die neue Zeile mit Enter (Filter "Alle Einträge"), hakt im Briefversand doppelte
+                               Empfänger bis auf einen und alle ohne KIM (Versandweg nicht eArztbrief) ab, setzt "Empfangsbestätigung anfordern", schaltet das Signieren ab,
+                               Versenden/Drucken, danach Hochladen in die ePA wie Strg+Alt+H. Der Patient wird vor
+                               jedem Schritt geprüft, der neue Brief-Eintrag in der Datenbank (nur lesend) mit der
+                               Betreff-Zeile verglichen. probe = bis vor Versenden, dann Abbrechen.
+                               Exitcode 0 versandt, 10 nichts angelegt, 20 Brief angelegt, aber nicht versandt
+                               (nicht wiederholen), 30 Probe gelungen, 40 kein KIM-Empfänger (nicht über MO
+                               versandt, ePA versucht; Faxen bleibt dem Aufrufer); Protokoll %APPDATA%\MOReiter\Briefversand.log
+MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([MOStart] HaengtSek=, 90 s), wird es
+                               beendet; läuft es nicht, wird es gestartet und mit dem hinterlegten Kennwort
+                               angemeldet. Exitcode 0 = bereit
+MOReiter.exe Kennwort          Anmeldekennwort für Medical Office hinterlegen (verschlüsselt, nur für diesen
+                               Windows-Benutzer auf diesem PC lesbar; leer = löschen)
 Ohne Parameter bleibt MOReiter mit den Tastenkürzeln im Hintergrund.
 
 

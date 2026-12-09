@@ -408,6 +408,8 @@ Global $gFCTitelGeprueft = 0
 ; herunterladen; $gSpeichern gilt fuer den laufenden Aufruf, $gDoppelAufgabe wartet auf den zweiten Tipp;
 ; [Aufrufe] EinmalTippen=speichern: schon ein Tipp laedt herunter ($gEinmalSpeichern, dann ohne Warten)
 Global $gSpeichern = False, $gDoppelAufgabe = "", $gDoppelZeit = 0, $gDoppelMs = 400, $gEinmalSpeichern = False
+; 8.12.26: Ergebnis des automatischen Briefversands (BriefversandAuto)
+Global $gBVErgebnis = ObjCreate("Scripting.Dictionary")
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -426,6 +428,13 @@ ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "Diagnose" Then
 	Exit DiagnoseWahl(Int($CmdLine[2]) - 1) ? 0 : 1
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Praxis" Then
 	Exit PraxisEinrichten() ? 0 : 1
+; 8.12.26: automatischer Briefversand, Medical Office bereitstellen, Anmeldekennwort hinterlegen (s. BriefversandAuto)
+ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Briefversand" Then
+	Exit BriefversandAuto()
+ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "MOBereit" Then
+	Exit MOBereit() ? 0 : 1
+ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Kennwort" Then
+	Exit KennwortHinterlegen() ? 0 : 1
 ElseIf $CmdLine[0] > 0 And StringLeft($CmdLine[1], 9) = "moreiter:" Then
 	Exit LinkAufruf($CmdLine[1]) ? 0 : 1
 ElseIf $CmdLine[0] > 0 Then
@@ -3285,8 +3294,16 @@ Func Hochladen()
 	MouseClick("left", $x, $y, 1, 0)
 	MouseMove($alt[0], $alt[1], 0)
 	; im Fenster "MEDICAL OFFICE - ePA3.0 - Datensatz" kurz nach dem Erscheinen "Hochladen" druecken
-	Local $hDlg = WinWait($EpaDialog, "", 15)
-	If Not $hDlg Then Return Meldung("Fenster ""MEDICAL OFFICE - ePA"" ist nicht erschienen")
+	; 8.12.26: bei Arztbriefen kommt kein Fenster, MO laedt direkt hoch und faerbt den Pfeil nach einigen s schwarz
+	Local $hDlg = 0, $tDlg = TimerInit()
+	While TimerDiff($tDlg) < 15000
+		$hDlg = WinGetHandle($EpaDialog)
+		If Not @error And $hDlg Then ExitLoop
+		$hDlg = 0
+		If TimerDiff($tDlg) > 2000 And HochladenStelle($hGrid, $x, $y) = "Schon in der ePA (Pfeil ist schwarz)" Then Return True
+		Sleep(500)
+	WEnd
+	If Not $hDlg Then Return Meldung("Fenster ""MEDICAL OFFICE - ePA"" ist nicht erschienen, Pfeil nicht schwarz geworden")
 	Local $hKnopf = KnopfBereit($hDlg, "Hochladen", 5000)
 	If Not $hKnopf Then Return Meldung("Knopf ""Hochladen"" nicht bereit")
 	Sleep(Int(Einst("Hochladen", "Warten", $defHochladenWarten)))
@@ -11906,4 +11923,776 @@ EndFunc
 Func HinweisWeg()
 	AdlibUnRegister("HinweisWeg")
 	ToolTip("")
+EndFunc
+
+; ==================================================================================================================
+; 8.12.26: automatischer Briefversand (Aufruf von aussen, z.B. aus einer geplanten Aufgabe der Praxis):
+;   MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>]
+; Voraussetzung: Medical Office laeuft angemeldet (s. MOBereit) und der Arztbrief des Patienten ist in Word bzw.
+; LibreOffice offen (Fenstertitel "..., PID <Pat_id>, Arztbrief vom TT.MM.JJ hhmmss ...", genau ein solches Fenster).
+; Ablauf: Patient ueber das Suchfeld oeffnen, Anwenderansicht Kartei, Brief einfuegen wie b, e (BriefEinfuegen),
+; die neue Zeile (bleibt markiert) mit Enter oeffnen: Briefversand; dort mehrfach angehakte gleiche Empfaenger bis auf
+; den ersten abhaken, "Empfangsbestaetigung anfordern" an-, "eArztbrief signieren mit eHBA" ausschalten, Versenden/
+; Drucken; danach wie Strg+Alt+H in die ePA hochladen (scheitert das, gilt der Versand trotzdem als erfolgreich).
+; Der Patient wird mehrfach geprueft: nach dem Oeffnen, vor dem Einfuegen, vor Enter, im Briefversand und vor dem
+; Versenden (MOOffenePatId = Pat_id), dazu muss in medoff (nur lesend) genau ein neuer Brief-Eintrag (ltag,
+; FEintragsart [Briefversand] Eintragsart=848) dieser Pat_id entstanden sein, dessen Text die Betreff-Zeile ist.
+; "probe": alles bis vor Versenden/Drucken, dann Abbrechen (der Brief bleibt in der Kartei).
+; Verschickt wird nur per KIM: Empfaenger mit einem anderen Versandweg als [Briefversand] KIMWeg= (Regex, Vorgabe
+; eArztbrief|KIM) werden abgehakt und in OhneKIM gemeldet; faxen kann das aufrufende Skript (z.B. ueber autofax).
+; Rueckgabe (Exitcode): 0 versandt, 10 nichts in MO angelegt (darf wiederholt werden), 20 Brief in MO angelegt,
+; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt), 30 Probe bis vor dem Versenden gelungen,
+; 40 Brief in MO angelegt, aber kein KIM-Empfaenger: Briefversand abgebrochen, ePA versucht (ausser bei probe).
+; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
+; Protokoll: %APPDATA%\MOReiter\Briefversand.log (Pat_id und Empfaenger, keine Patientennamen).
+
+Func BriefversandAuto()
+	Local $pid = 0, $probe = False, $datei = ""
+	For $i = 2 To $CmdLine[0]
+		If StringRegExp($CmdLine[$i], "^\d{1,9}$") Then $pid = Int($CmdLine[$i])
+		If $CmdLine[$i] = "probe" Then $probe = True
+		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $datei = StringTrimLeft($CmdLine[$i], 9)
+	Next
+	$gBVErgebnis.RemoveAll()
+	Local $code = BriefversandAblauf($pid, $probe)
+	$gBVErgebnis.Item("Code") = $code
+	BriefLog("Auto Pat. " & $pid & ": Code " & $code & " " & $gBVErgebnis.Item("Grund"))
+	If $datei <> "" Then
+		Local $h = FileOpen($datei, 2 + 8 + 128) ; ueberschreiben, Ordner anlegen, UTF-8 mit BOM
+		For $k In $gBVErgebnis.Keys
+			FileWriteLine($h, $k & "=" & StringReplace(StringReplace($gBVErgebnis.Item($k), @CR, " "), @LF, " "))
+		Next
+		FileClose($h)
+	EndIf
+	Return $code
+EndFunc
+
+; setzt den Grund und liefert $code (fuer Return BVFehler(...))
+Func BVFehler($code, $grund)
+	$gBVErgebnis.Item("Grund") = $grund
+	BriefLog("Auto: " & $grund)
+	Return $code
+EndFunc
+
+Func BriefversandAblauf($pid, $probe)
+	If $pid <= 0 Then Return BVFehler(10, "keine Pat_id angegeben")
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Then Return BVFehler(10, "Medical Office nicht gefunden")
+	; genau ein offener Brief dieses Patienten (sonst nimmt BriefEinfuegen womoeglich den falschen)
+	If BriefFensterZahl($pid) <> 1 Then Return BVFehler(10, BriefFensterZahl($pid) & " offene Arztbrief-Fenster zu Pat. " & $pid & " (erwartet 1)")
+	Local $fehler = MOPatientOeffnen($hMO, $pid)
+	If $fehler <> "" Then Return BVFehler(10, "Patient nicht geoeffnet: " & $fehler)
+	If Not BVPatientWarten($hMO, $pid, 15000) Then Return BVFehler(10, "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO))
+	If Not Reiter("Kartei") Then Return BVFehler(10, "Anwenderansicht Kartei nicht gewaehlt")
+	Sleep(Int(Einst("Briefversand", "KarteiWarten", "1500")))
+	; Filter "Alle Eintraege" ([Briefversand] Filter=, Nummer wie Strg+Alt+1 ...; 0 = keinen waehlen): unter einem anderen
+	; Filter (z.B. Medplan) waere die neue Briefzeile nicht zu sehen und Enter ginge ins Leere
+	Local $filter = Int(Einst("Briefversand", "Filter", "1"))
+	If $filter > 0 Then
+		If Not FilterWahl($filter - 1) Then Return BVFehler(10, "Filter " & $filter & " der Kartei nicht gewaehlt: " & $gMeldung)
+		Sleep(Int(Einst("Filter", "Warten", $defFilterWarten)) + 500)
+	EndIf
+	Local $eintragsart = Int(Einst("Briefversand", "Eintragsart", "848"))
+	Local $vor = BVLtagBriefe($pid, 0, $eintragsart)
+	If @error Then Return BVFehler(10, "medoff: " & $vor)
+	Local $vorNr = (UBound($vor) > 0) ? $vor[0][0] : 0
+	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(10, "vor dem Einfuegen ist nicht mehr Pat. " & $pid & " offen")
+	Local $ok = BriefEinfuegen()
+	; der neue Eintrag: genau einer, juenger als alle bisherigen
+	Local $neu, $t = TimerInit()
+	Do
+		Sleep(500)
+		$neu = BVLtagBriefe($pid, $vorNr, $eintragsart)
+		If @error Then Return BVFehler(20, "medoff nach dem Einfuegen: " & $neu)
+	Until UBound($neu) > 0 Or TimerDiff($t) > Int(Einst("Briefversand", "LtagWarten", "15000"))
+	If UBound($neu) = 0 Then Return BVFehler($ok ? 20 : 10, "kein neuer Brief-Eintrag in medoff" & ($ok ? "" : " (Einfuegen gescheitert: " & $gMeldung & ")"))
+	$gBVErgebnis.Item("Ltag") = $neu[0][0]
+	If UBound($neu) > 1 Then Return BVFehler(20, UBound($neu) & " neue Brief-Eintraege statt einem")
+	If Not $ok Then Return BVFehler(20, "Einfuegen meldete einen Fehler: " & $gMeldung)
+	; Editor zu, Zentrale vorn
+	$t = TimerInit()
+	While WinExists("[CLASS:" & $EditorKlasse & "]") And TimerDiff($t) < 10000
+		Sleep(200)
+	WEnd
+	If Not MetVorn($hMO) Then Return BVFehler(20, "Zentrale laesst sich nicht nach vorn holen")
+	Sleep(Int(Einst("Briefversand", "NachEinfuegen", "1000")))
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return BVFehler(20, "Karteikarte nicht gefunden")
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(20, "vor Enter ist nicht mehr Pat. " & $pid & " offen")
+	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return BVFehler(20, "Karteikarte hat keinen Fokus")
+	TasteEinspeisen(0x0D, False)
+	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "20")))
+	If Not $hBV Then Return BVFehler(20, "Briefversand ging nicht auf")
+	Sleep(Int(Einst("Briefversand", "FensterRuhe", "1500")))
+	; 9.12.26: ohne Empfaenger zeigt MO womoeglich eine Meldung mit gleichem Titel statt des Briefversands: nur ein
+	; TClientWindowForm mit Betreff-Feld gilt, sonst Fenster protokollieren, schliessen und melden
+	Local $tB = TimerInit()
+	$hBV = BVBriefversandFenster()
+	While Not $hBV And TimerDiff($tB) < 5000
+		Sleep(500)
+		$hBV = BVBriefversandFenster()
+	WEnd
+	If Not $hBV Then
+		Local $fremd = BVFremdeFensterSchliessen()
+		Return BVFehler(20, "statt des Briefversands zeigte MO ein anderes Fenster (" & $fremd & "), geschlossen; Brief steht in der Kartei")
+	EndIf
+	; 9.12.26: maximiert und vorn, sonst liegen Kaestchen oder Knoepfe womoeglich unter einem anderen Fenster (z.B. dem Brief)
+	If Not BitAND(WinGetState($hBV), 32) Then
+		WinSetState($hBV, "", @SW_MAXIMIZE)
+		Sleep(800)
+	EndIf
+	MetVorn($hBV)
+	Local $grund = BVBriefversandFertig($hMO, $hBV, $pid, $neu[0][1], $probe)
+	If $grund <> "" Then
+		; nicht versandt: Briefversand schliessen, der Brief bleibt in der Kartei
+		If WinExists($hBV) Then
+			ControlClick($hBV, "", "[CLASS:TmoButtonFlat; TEXT:Abbrechen]")
+			WinWaitClose($hBV, "", 5)
+		EndIf
+		If $probe And $grund = "probe" Then Return BVFehler(30, "Probe: bis vor Versenden/Drucken gelungen, abgebrochen")
+		If $grund <> "keinKIM" Then Return BVFehler(20, $grund)
+		; kein Empfaenger per KIM: Brief steht in der Kartei, nicht ueber MO versandt; ePA trotzdem
+		BVFehler(40, "kein KIM-Empfaenger angehakt, nicht ueber MO versandt")
+		If Not $probe Then BVePA($hMO, $pid)
+		Return 40
+	EndIf
+	; Versenden/Drucken
+	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(20, "vor dem Versenden ist nicht mehr Pat. " & $pid & " offen")
+	If Not MetVorn($hBV) Then Return BVFehler(20, "Briefversand nicht vorn")
+	Local $x, $y
+	If Not BriefZiel($hBV, "Versenden", $x, $y) Then Return BVFehler(20, "Knopf Versenden/Drucken nicht gefunden")
+	BVKlick($x, $y)
+	Sleep(Int(Einst("Briefversand", "ZweitKlick", "800")))
+	If WinExists($hBV) And _WinAPI_GetForegroundWindow() = $hBV And BitAND(WinGetState($hBV), 4) Then
+		BriefLog("Auto: Versenden, zweiter Klick")
+		BVKlick($x, $y)
+	EndIf
+	If Not WinWaitClose($hBV, "", Int(Einst("Briefversand", "VersandWarten", "120"))) Then
+		BVFoto("versand")
+		Return BVFehler(20, "Briefversand nach dem Versenden noch offen (Rueckfrage? Bildschirmfoto im Protokollordner)")
+	EndIf
+	$gBVErgebnis.Item("Grund") = "versandt"
+	; nach dem Versand: was MO noch vorn zeigt (z.B. Fax-/Druckdialog), nur protokollieren
+	Sleep(Int(Einst("Briefversand", "NachVersand", "3000")))
+	Local $vorn = _WinAPI_GetForegroundWindow()
+	If $vorn <> $hMO Then BriefLog("Auto: nach dem Versand vorn: " & _WinAPI_GetClassName($vorn))
+	BVePA($hMO, $pid)
+	Return 0
+EndFunc
+
+; wie Strg+Alt+H: die (noch markierte) Briefzeile in die ePA hochladen; Ergebnis nach $gBVErgebnis("ePA")
+Func BVePA($hMO, $pid)
+	If Einst("Briefversand", "ePA", "1") <> "1" Then Return
+	If MetVorn($hMO) And MOOffenePatId($hMO) = $pid Then
+		Local $zurueck = BVBriefzeileWaehlen($hMO, $pid)
+		If $zurueck <> "" Then
+			$gBVErgebnis.Item("ePA") = "nicht hochgeladen: " & $zurueck
+			Return
+		EndIf
+		$gMeldung = ""
+		$gBVErgebnis.Item("ePA") = Hochladen() ? "hochgeladen" : "nicht hochgeladen: " & $gMeldung
+	Else
+		$gBVErgebnis.Item("ePA") = "nicht versucht (Zentrale nicht vorn oder anderer Patient)"
+	EndIf
+EndFunc
+
+; 8.12.26: vor dem Hochladen den Cursor wieder auf die Briefzeile setzen: MO legt beim Versand Eintraege an (z.B.
+; Leistungsziffer, Eintragsart 12) und markiert sie; sie stehen in der Kartei unter dem Brief (neueste unten). Ihre Zahl
+; $k steht in medoff (juenger als der Brief-Eintrag): $k Zeilen hoch; dort muss der hellblaue ePA-Pfeil stehen.
+; "" = Briefzeile markiert, sonst der Grund
+Func BVBriefzeileWaehlen($hMO, $pid)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $k = BVLtagDanach($pid, $gBVErgebnis.Item("Ltag"))
+	If @error Then Return "medoff nicht lesbar"
+	If $k > 5 Then Return $k & " Eintraege nach dem Brief, Briefzeile nicht gesucht"
+	If $k > 0 Then
+		ControlFocus($hMO, "", $hGrid)
+		Sleep(200)
+		For $i = 1 To $k
+			If MOOffenePatId($hMO) <> $pid Then Return "nicht mehr Pat. " & $pid & " offen"
+			If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return "Karteikarte hat keinen Fokus"
+			TasteEinspeisen(0x26, False)
+			Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+		Next
+		BriefLog("Auto: " & $k & " Zeile(n) hoch zur Briefzeile")
+	EndIf
+	Local $x, $y
+	Local $f = HochladenStelle($hGrid, $x, $y)
+	If $f <> "" Then
+		BVFoto("briefzeile")
+		Return "in der Briefzeile (" & $k & " hoch): " & $f
+	EndIf
+	Return ""
+EndFunc
+
+; 9.12.26: sichtbares Briefversand-Fenster (TClientWindowForm mit Betreff-Feld) oder 0
+Func BVBriefversandFenster()
+	Local $l = WinList($BriefTitel)
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If Not BitAND(WinGetState($h), 2) Or _WinAPI_GetClassName($h) <> "TClientWindowForm" Then ContinueLoop
+		; ohne Empfaenger fehlt das Betreff-Feld, daher am Formular und am Knopf erkennen
+		If ControlGetHandle($h, "", "[CLASS:TFrmBriefVersand]") = "" Then ContinueLoop
+		If ControlGetHandle($h, "", "[CLASS:TmoButtonFlat; TEXT:Versenden/Drucken]") <> "" Then Return $h
+	Next
+	Return 0
+EndFunc
+
+; 9.12.26: sichtbare Fenster von medoff.exe ausser der Zentrale protokollieren (Klasse, Knopfbeschriftungen; nur ins
+; lokale Protokoll), fotografieren und schliessen (WinClose, sonst Esc); liefert die Klassen fuer die Meldung
+Func BVFremdeFensterSchliessen()
+	Local $hMO = WinGetHandle($MOFenster), $l = WinList(), $klassen = ""
+	BVFoto("fremdesfenster")
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If $h = $hMO Or Not BitAND(WinGetState($h), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		If _WinAPI_GetClassName($h) = "OWL_Window" Then ContinueLoop
+		Local $kl = _WinAPI_GetClassName($h), $knoepfe = ""
+		Local $k = _WinAPI_EnumChildWindows($h, True)
+		If Not @error Then
+			For $j = 1 To $k[0][0]
+				If StringRegExp($k[$j][1], "(?i)button|btn") Then $knoepfe &= "[" & _WinAPI_GetWindowText($k[$j][0]) & "]"
+			Next
+		EndIf
+		BriefLog("Auto: fremdes Fenster " & $kl & " '" & WinGetTitle($h) & "' Knoepfe " & $knoepfe)
+		$klassen &= ($klassen = "" ? "" : ", ") & $kl
+		WinClose($h)
+		If Not WinWaitClose($h, "", 3) Then
+			If MetVorn($h) Then TasteEinspeisen(0x1B, False)
+			WinWaitClose($h, "", 3)
+		EndIf
+		If WinExists($h) And BitAND(WinGetState($h), 2) Then $klassen &= " (noch offen)"
+	Next
+	Return $klassen
+EndFunc
+
+; Zahl der ltag-Eintraege des Patienten, die juenger als $ltag sind (alle Eintragsarten); @error bei Fehler
+Func BVLtagDanach($pid, $ltag)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return SetError(1, 0, 0)
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT COUNT(*) FROM ltag WHERE FPatnr=" & Int($pid) & " AND FSurogat>" & Number($ltag))
+	Local $n = -1
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then $n = Number($rs.Fields(0).Value)
+		$rs.Close
+	EndIf
+	$cn.Close
+	If $n < 0 Then Return SetError(1, 0, 0)
+	Return $n
+EndFunc
+
+; im offenen Briefversand $hBV: Patient und Betreff pruefen, doppelte Empfaenger abhaken, Kaestchen setzen;
+; "" = bereit zum Versenden, "probe" = Probe fertig, sonst der Grund, warum nicht versandt wird
+Func BVBriefversandFertig($hMO, $hBV, $pid, $ltagText, $probe)
+	If MOOffenePatId($hMO) <> $pid Then Return "im Briefversand ist nicht mehr Pat. " & $pid & " offen"
+	Local $lv = ControlGetHandle($hBV, "", Einst("Briefversand", "Empfaengerliste", "[CLASS:TListView; INSTANCE:1]"))
+	If @error Then Return "Empfaengerliste nicht gefunden"
+	; 9.12.26: ohne Empfaenger zeigt MO kein Betreff-Feld (und die Liste ist leer): wie ohne KIM-Empfaenger
+	Local $hBetreff = BriefControl($hBV, "Betreff")
+	If Not $hBetreff Then
+		If _GUICtrlListView_GetItemCount($lv) = 0 Then
+			$gBVErgebnis.Item("Empfaenger") = ""
+			Return "keinKIM"
+		EndIf
+		Return "Betreff-Feld nicht gefunden"
+	EndIf
+	Local $betreff = ControlGetText($hBV, "", $hBetreff)
+	If StringStripWS($betreff, 3) <> StringStripWS($ltagText, 3) Then Return "Betreff '" & $betreff & "' passt nicht zum neuen Brief-Eintrag '" & $ltagText & "'"
+	MetVorn($hBV)
+	Local $n = _GUICtrlListView_GetItemCount($lv), $gesehen = ObjCreate("Scripting.Dictionary"), $liste = "", $ab = "", $ohne = ""
+	For $i = 0 To $n - 1
+		Local $name = StringStripWS(_GUICtrlListView_GetItemText($lv, $i, 0), 7)
+		Local $weg = _GUICtrlListView_GetItemText($lv, $i, 1)
+		If Not _GUICtrlListView_GetItemChecked($lv, $i) Then ContinueLoop
+		Local $schl = StringLower($name)
+		If $gesehen.Exists($schl) Then
+			If Not BVHakenUm($lv, $i) Then Return "Empfaenger " & ($i + 1) & " (doppelt) laesst sich nicht abhaken"
+			$ab &= (($ab = "") ? "" : "; ") & $name & " (" & $weg & ")"
+			ContinueLoop
+		EndIf
+		; 8.12.26: nur per KIM (Versandweg eArztbrief); Fax/Druck uebernimmt das aufrufende Skript (z.B. ueber autofax)
+		If Not StringRegExp($weg, "(?i)" & Einst("Briefversand", "KIMWeg", "eArztbrief|KIM")) Then
+			If Not BVHakenUm($lv, $i) Then Return "Empfaenger " & ($i + 1) & " (ohne KIM) laesst sich nicht abhaken"
+			$ohne &= (($ohne = "") ? "" : "; ") & $name & " (" & $weg & ")"
+			ContinueLoop
+		EndIf
+		$gesehen.Item($schl) = 1
+		$liste &= (($liste = "") ? "" : "; ") & $name & " (" & $weg & ")"
+	Next
+	$gBVErgebnis.Item("Empfaenger") = $liste
+	$gBVErgebnis.Item("Abgehakt") = $ab
+	$gBVErgebnis.Item("OhneKIM") = $ohne
+	If $gesehen.Count = 0 Then Return "keinKIM"
+	; Kaestchen: Empfangsbestaetigung an, Signieren aus
+	If Not BVKaestchen($hBV, "Empfangsbest" & ChrW(228) & "tigung anfordern", True) Then Return "Empfangsbestaetigung laesst sich nicht anhaken"
+	If Not BVKaestchen($hBV, "eArztbrief signieren mit eHBA", False) Then Return "Signieren laesst sich nicht abschalten"
+	If MOOffenePatId($hMO) <> $pid Then Return "im Briefversand ist nicht mehr Pat. " & $pid & " offen"
+	If $probe Then
+		BVFoto("probe")
+		Return "probe"
+	EndIf
+	Return ""
+EndFunc
+
+; schaltet das Haekchen der Zeile $i per Mausklick auf das Kaestchen um (wie ein Mensch, damit MO es mitbekommt)
+; und prueft das Ergebnis
+Func BVHakenUm($lv, $i)
+	Local $vorher = _GUICtrlListView_GetItemChecked($lv, $i)
+	_GUICtrlListView_EnsureVisible($lv, $i)
+	Local $r = _GUICtrlListView_GetItemRect($lv, $i, 0)
+	Local $y = Int(($r[1] + $r[3]) / 2), $x = -1
+	For $dx = 0 To 40
+		Local $ht = _GUICtrlListView_HitTest($lv, $r[0] + $dx, $y)
+		If $ht[0] = $i And $ht[4] Then
+			$x = $r[0] + $dx + 4
+			ExitLoop
+		EndIf
+	Next
+	If $x < 0 Then Return False
+	Local $p = DllStructCreate("long x;long y")
+	DllStructSetData($p, "x", $x)
+	DllStructSetData($p, "y", $y)
+	_WinAPI_ClientToScreen($lv, $p)
+	BVKlick(DllStructGetData($p, "x"), DllStructGetData($p, "y"))
+	Sleep(400)
+	Return _GUICtrlListView_GetItemChecked($lv, $i) <> $vorher
+EndFunc
+
+; Kaestchen (TmoCheckBox, meldet seinen Zustand nicht) nach Farbe: angehakt ist es blau gefuellt, sonst hellgrau
+; (je nach Darstellung auch weiss mit dunklem Haken; geprueft wird nur das Innere, nicht der dunkle Rand)
+Func BVKaestchen($hBV, $text, $soll)
+	Local $h = TextControl($hBV, $text)
+	If Not $h Then Return False
+	For $versuch = 1 To 2
+		If Not BVKaestchenSichtbar($hBV, $h) Then Return False
+		If BVKaestchenAn($h) = $soll Then Return True
+		Local $p = WinGetPos($h)
+		BVKlick($p[0] + 7, $p[1] + Int($p[3] / 2))
+		Sleep(400)
+	Next
+	Return BVKaestchenAn($h) = $soll
+EndFunc
+
+; 9.12.26: liegt an der Klickstelle des Kaestchens $h wirklich das Kaestchen (nicht ein anderes Fenster darueber)?
+; sonst Briefversand $hBV nach vorn holen und nochmal sehen
+Func BVKaestchenSichtbar($hBV, $h)
+	Local $p = WinGetPos($h)
+	If @error Then Return False
+	Local $pt = DllStructCreate("int X;int Y")
+	$pt.X = $p[0] + 7
+	$pt.Y = $p[1] + Int($p[3] / 2)
+	For $i = 1 To 2
+		If _WinAPI_WindowFromPoint($pt) = $h Then Return True
+		MetVorn($hBV)
+		Sleep(500)
+	Next
+	BriefLog("Auto: Kaestchen verdeckt von " & _WinAPI_GetClassName(_WinAPI_WindowFromPoint($pt)))
+	Return False
+EndFunc
+
+Func BVKaestchenAn($h)
+	Local $p = WinGetPos($h)
+	If @error Then Return False
+	Opt("PixelCoordMode", 1)
+	Local $blau = 0
+	; 9.12.26: jeden Punkt des Inneren (9x9), der duenne Haken der klassischen Darstellung traf im 2er-Raster nur 3 Punkte
+	For $dx = 3 To 11
+		For $dy = -4 To 4
+			Local $c = PixelGetColor($p[0] + $dx, $p[1] + Int($p[3] / 2) + $dy)
+			Local $r = BitShift($c, 16), $g = BitAND(BitShift($c, 8), 0xFF), $b = BitAND($c, 0xFF)
+			; 9.12.26: blau gefuellt (szn4) oder dunkler Haken im weissen Kaestchen (wser, klassische Darstellung)
+			If $b - $r > 40 Or ($r < 130 And $g < 130 And $b < 130) Then $blau += 1
+		Next
+	Next
+	If Einst("Briefversand", "KaestchenProtokoll", "1") = "1" Then
+		Local $s = ""
+		For $dx = 0 To 14 Step 2
+			$s &= Hex(PixelGetColor($p[0] + $dx, $p[1] + Int($p[3] / 2)), 6) & " "
+		Next
+		BriefLog("Auto: Kaestchen " & $p[0] & "," & $p[1] & " Treffer " & $blau & " Mitte: " & $s)
+	EndIf
+	Return $blau >= 8
+EndFunc
+
+; Mausklick an Bildschirmpunkt, die Maus kommt zurueck
+Func BVKlick($x, $y)
+	Opt("MouseCoordMode", 1)
+	Local $alt = MouseGetPos()
+	MouseClick("left", $x, $y, 1, 0)
+	MouseMove($alt[0], $alt[1], 0)
+EndFunc
+
+; Bildschirmfoto des vorderen Fensters nach [Briefversand] Fotos= (Vorgabe %APPDATA%\MOReiter\Briefversand), zur Fehlersuche
+Func BVFoto($was)
+	Local $ordner = Einst("Briefversand", "Fotos", @AppDataDir & "\MOReiter\Briefversand")
+	If $ordner = "" Then Return
+	DirCreate($ordner)
+	Local $h = _WinAPI_GetForegroundWindow(), $p = WinGetPos($h)
+	If @error Then Return
+	Local $d = $ordner & "\" & @YEAR & @MON & @MDAY & "_" & @HOUR & @MIN & @SEC & "_" & $was & ".png"
+	_ScreenCapture_Capture($d, $p[0], $p[1], $p[0] + $p[2] - 1, $p[1] + $p[3] - 1, False)
+	$gBVErgebnis.Item("Foto") = $d
+EndFunc
+
+; wartet, bis in MO $pid offen ist
+Func BVPatientWarten($hMO, $pid, $ms)
+	Local $t = TimerInit()
+	While TimerDiff($t) < $ms
+		If MOOffenePatId($hMO) = $pid Then Return True
+		Sleep(250)
+	WEnd
+	Return False
+EndFunc
+
+; Anzahl offener Word-/LibreOffice-Fenster mit einem Arztbrief zu $pid im Titel
+Func BriefFensterZahl($pid)
+	Local $l = WinList("[REGEXPCLASS:^(OpusApp|SALFRAME)$]"), $n = 0
+	For $i = 1 To $l[0][0]
+		If BitAND(WinGetState($l[$i][1]), 2) And StringRegExp($l[$i][0], "PID " & $pid & ", Arztbrief vom \d") Then $n += 1
+	Next
+	Return $n
+EndFunc
+
+; Brief-Eintraege (ltag, FEintragsart $art) von $pid mit FSurogat > $ab, neueste zuerst: [n][2] = FSurogat, FText;
+; bei Fehler @error und der Fehlertext
+Func BVLtagBriefe($pid, $ab, $art)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return SetError(1, 0, $cn)
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT FSurogat, CONVERT(FText USING utf8mb4) FROM ltag WHERE FPatnr=" & Int($pid) & _
+			" AND FEintragsart=" & Int($art) & " AND FSurogat>" & Number($ab) & " ORDER BY FSurogat DESC LIMIT " & (($ab = 0) ? 1 : 20))
+	If $gComFehler <> "" Or Not IsObj($rs) Then
+		Local $f = $gComFehler
+		$cn.Close
+		Return SetError(1, 0, "Abfrage fehlgeschlagen: " & $f)
+	EndIf
+	Local $erg[0][2]
+	While Not $rs.EOF
+		Local $n = UBound($erg)
+		ReDim $erg[$n + 1][2]
+		$erg[$n][0] = Number($rs.Fields(0).Value)
+		$erg[$n][1] = String($rs.Fields(1).Value)
+		$rs.MoveNext
+	WEnd
+	$rs.Close
+	$cn.Close
+	Return $erg
+EndFunc
+
+; 8.12.26 (aus Dateilesen\DokimpKurz.au3, 9.11.26): ruft in Medical Office den Patienten $pid ueber das Suchfeld oben in
+; der Kopfleiste auf ("Suche nach Patientenname, Geburtsdatum oder ID", Klasse TAlnumEdit); ist er schon offen, wird MO
+; nur nach vorn geholt; geklickt wird nur, wenn unter der Feldmitte wirklich das Suchfeld liegt, der alte Inhalt per
+; EM_SETSEL markiert (Strg+A oeffnet in MO die Auftragserfassung), die Nummer getippt und nur dann zweimal Return
+; gedrueckt, wenn das Feld genau die Nummer enthaelt. Rueckgabe "" bei Erfolg, sonst der Grund
+Func MOPatientOeffnen($hMO, $pid)
+	$pid = String(Int($pid))
+	If Not WinExists($hMO) Then Return "MO-Hauptfenster nicht gefunden"
+	If MOOffenePatId($hMO) = Int($pid) Then
+		MetVorn($hMO)
+		Return ""
+	EndIf
+	Local $pMO = WinGetPos($hMO)
+	If @error Then Return "MO-Hauptfenster nicht lesbar"
+	Local $kinder = _WinAPI_EnumChildWindows($hMO, True), $hFeld = 0
+	If @error Then Return "Fenster von MO nicht lesbar"
+	For $i = 1 To $kinder[0][0]
+		If $kinder[$i][1] <> "TAlnumEdit" Then ContinueLoop
+		Local $p = WinGetPos($kinder[$i][0])
+		If @error Then ContinueLoop
+		If $p[1] <= $pMO[1] + 120 And $p[2] > 0 Then
+			$hFeld = $kinder[$i][0]
+			ExitLoop
+		EndIf
+	Next
+	If Not $hFeld Then Return "Suchfeld (TAlnumEdit) in der MO-Kopfleiste nicht gefunden"
+	Local $ok = False, $x = 0, $y = 0, $tPunkt = DllStructCreate($tagPOINT)
+	For $i = 1 To 5
+		WinActivate($hMO)
+		WinWaitActive($hMO, "", 1)
+		Local $f = WinGetPos($hFeld)
+		If @error Then Return "MO-Suchfeld ist verschwunden"
+		$x = $f[0] + Int($f[2] / 2)
+		$y = $f[1] + Int($f[3] / 2)
+		DllStructSetData($tPunkt, "X", $x)
+		DllStructSetData($tPunkt, "Y", $y)
+		Local $hPunkt = _WinAPI_WindowFromPoint($tPunkt)
+		If $hPunkt = $hFeld Or _WinAPI_IsChild($hPunkt, $hFeld) Then
+			$ok = True
+			ExitLoop
+		EndIf
+		Sleep(200)
+	Next
+	If Not $ok Then Return "MO-Suchfeld ist von einem anderen Fenster verdeckt, daher kein Klick"
+	BVKlick($x, $y)
+	Local $pidMO = 0, $tidMO = _WinAPI_GetWindowThreadProcessId($hMO, $pidMO)
+	Local $tGui = DllStructCreate("dword cbSize;dword flags;hwnd hwndActive;hwnd hwndFocus;hwnd hwndCapture;hwnd hwndMenuOwner;hwnd hwndMoveSize;hwnd hwndCaret;long rcCaret[4]")
+	DllStructSetData($tGui, "cbSize", DllStructGetSize($tGui))
+	$ok = False
+	For $i = 1 To 50
+		Sleep(20)
+		Local $r = DllCall("user32.dll", "bool", "GetGUIThreadInfo", "dword", $tidMO, "struct*", $tGui)
+		If Not @error And IsArray($r) And $r[0] Then
+			Local $hFok = DllStructGetData($tGui, "hwndFocus")
+			If $hFok And ($hFok = $hFeld Or _WinAPI_IsChild($hFok, $hFeld)) Then
+				$ok = True
+				ExitLoop
+			EndIf
+		EndIf
+	Next
+	If Not $ok Then Return "MO-Suchfeld hat nach dem Klick keinen Eingabefokus"
+	DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hFeld, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
+	Sleep(50)
+	Send($pid, 1)
+	$ok = False
+	For $i = 1 To 100
+		Sleep(20)
+		If ControlGetText($hMO, "", $hFeld) == $pid Then
+			$ok = True
+			ExitLoop
+		EndIf
+	Next
+	If Not $ok Then Return "im MO-Suchfeld steht nicht genau '" & $pid & "', daher kein Return"
+	Send("{ENTER}")
+	Sleep(500)
+	Send("{ENTER}")
+	Return ""
+EndFunc
+
+; ==================================================================================================================
+; 8.12.26: MOReiter.exe MOBereit  (Aufruf von aussen, vor einem automatischen Ablauf)
+; Laeuft Medical Office und antwortet die Zentrale, ist alles gut (Exitcode 0). Antwortet sie [MOStart] HaengtSek= (90)
+; Sekunden lang nicht, wird medoff.exe beendet. Laeuft MO (dann) nicht, wird es gestartet und angemeldet: in das
+; Kennwortfeld des Anmeldefensters (Edit mit Kennwortzeichen bzw. [MOStart] Kennwortfeld=) kommt das mit
+; "MOReiter.exe Kennwort" hinterlegte Kennwort, dann Enter. Exitcode 1, wenn MO danach nicht bereit ist.
+Func MOBereit()
+	Local $hMO = WinGetHandle($MOFenster), $hAnm, $hFeld
+	If Not @error And ProcessExists("medoff.exe") Then
+		Local $t = TimerInit(), $max = Int(Einst("MOStart", "HaengtSek", "90")) * 1000
+		While TimerDiff($t) < $max
+			; 8.12.26: das Hauptfenster steht schon vor der Anmeldung da und antwortet
+			If FensterAntwortet($hMO) Then
+				If Not MOAnmeldefenster($hAnm, $hFeld) Then Return MOStartLog("MO antwortet") Or True
+				MOStartLog("MO wartet auf die Anmeldung")
+				$max = -1
+				ExitLoop
+			EndIf
+			Sleep(5000)
+		WEnd
+		If $max >= 0 Then
+			MOStartLog("MO antwortet seit " & Round($max / 1000) & " s nicht, beende medoff.exe")
+			MOBeenden()
+		EndIf
+	ElseIf ProcessExists("medoff.exe") Then
+		; kein Hauptfenster: startet gerade oder wartet auf die Anmeldung
+		MOStartLog("medoff.exe laeuft ohne Zentrale, warte auf Anmeldefenster oder Zentrale")
+	EndIf
+	If Not ProcessExists("medoff.exe") Then
+		Local $pfad = MOPfad()
+		If $pfad = "" Then Return MOStartLog("medoff.exe nicht gefunden") And False
+		MOStartLog("starte " & $pfad)
+		Run($pfad, StringLeft($pfad, StringInStr($pfad, "\", 0, -1) - 1))
+	EndIf
+	; auf Anmeldefenster oder Zentrale warten
+	Local $t2 = TimerInit(), $maxStart = Int(Einst("MOStart", "StartSek", "240")) * 1000, $angemeldet = 0, $tAnm = 0
+	While TimerDiff($t2) < $maxStart
+		If Not ProcessExists("medoff.exe") Then Return MOStartLog("medoff.exe hat sich beendet") And False
+		; 8.12.26: zuerst das Anmeldefenster (TfrmMOLogin); die Zentrale ist schon vorher sichtbar
+		If MOAnmeldefenster($hAnm, $hFeld) Then
+			If $angemeldet Then
+				; Anmeldung noch nicht durch oder abgelehnt: nach 30 s nochmal versuchen, hoechstens 2 mal
+				If TimerDiff($tAnm) > 30000 Then
+					If $angemeldet >= 2 Then
+						BVFoto("anmeldung")
+						Return MOStartLog("Anmeldung nach 2 Versuchen nicht gelungen (Kennwort falsch?)") And False
+					EndIf
+					$angemeldet = MOKennwortEingeben($hAnm, $hFeld) ? $angemeldet + 1 : $angemeldet
+					$tAnm = TimerInit()
+				EndIf
+			Else
+				Local $kw = KennwortLesen()
+				If $kw = "" Then Return MOStartLog("kein Kennwort hinterlegt (MOReiter.exe Kennwort)") And False
+				$kw = ""
+				Sleep(1000)
+				If MOKennwortEingeben($hAnm, $hFeld) Then $angemeldet = 1
+				$tAnm = TimerInit()
+			EndIf
+		Else
+			$hMO = WinGetHandle($MOFenster)
+			If Not @error And BitAND(WinGetState($hMO), 2) And FensterAntwortet($hMO) Then
+				Sleep(Int(Einst("MOStart", "Ruhe", "5000")))
+				If Not MOAnmeldefenster($hAnm, $hFeld) Then Return MOStartLog("MO bereit") Or True
+			EndIf
+		EndIf
+		Sleep(1000)
+	WEnd
+	BVFoto("mostart")
+	Return MOStartLog("MO nach " & Round($maxStart / 1000) & " s nicht bereit") And False
+EndFunc
+
+; 8.12.26: Kennwort ins Feld des Anmeldefensters schreiben, pruefen, dass es dort steht, dann "Anmelden" druecken
+Func MOKennwortEingeben($hAnm, $hFeld)
+	Local $kw = KennwortLesen(), $n = StringLen($kw)
+	If $n = 0 Then Return MOStartLog("kein Kennwort hinterlegt (MOReiter.exe Kennwort)") And False
+	MetVorn($hAnm)
+	ControlFocus($hAnm, "", $hFeld)
+	ControlSetText($hAnm, "", $hFeld, $kw)
+	$kw = ""
+	Sleep(300)
+	If StringLen(ControlGetText($hAnm, "", $hFeld)) <> $n Then
+		; manche Felder nehmen WM_SETTEXT nicht an: tippen
+		ControlSetText($hAnm, "", $hFeld, "")
+		ControlFocus($hAnm, "", $hFeld)
+		$kw = KennwortLesen()
+		ControlSend($hAnm, "", $hFeld, $kw, 1)
+		$kw = ""
+		Sleep(300)
+	EndIf
+	If StringLen(ControlGetText($hAnm, "", $hFeld)) <> $n Then Return MOStartLog("Kennwort liess sich nicht ins Anmeldefeld schreiben") And False
+	Local $knopf = ControlGetHandle($hAnm, "", "[CLASS:TNewBitBtn; TEXT:Anmelden]")
+	If $knopf <> "" Then
+		ControlClick($hAnm, "", $knopf)
+	Else
+		ControlFocus($hAnm, "", $hFeld)
+		TasteEinspeisen(0x0D, False)
+	EndIf
+	MOStartLog("Kennwort eingegeben")
+	Return True
+EndFunc
+
+Func MOStartLog($txt)
+	BriefLog("MOBereit: " & $txt)
+	Return True
+EndFunc
+
+; antwortet das Fenster binnen 5 s auf eine leere Nachricht?
+Func FensterAntwortet($h)
+	Local $r = DllCall("user32.dll", "lresult", "SendMessageTimeoutW", "hwnd", $h, "uint", 0, "wparam", 0, "lparam", 0, _
+			"uint", 2, "uint", 5000, "ulong_ptr*", 0) ; WM_NULL, SMTO_ABORTIFHUNG
+	Return Not @error And $r[0] <> 0
+EndFunc
+
+Func MOBeenden()
+	Local $t = TimerInit()
+	While ProcessExists("medoff.exe") And TimerDiff($t) < 30000
+		ProcessClose("medoff.exe")
+		Sleep(1000)
+	WEnd
+	Sleep(3000)
+EndFunc
+
+Func MOPfad()
+	Local $p = Einst("MOStart", "Programm", "")
+	If $p <> "" And FileExists($p) Then Return $p
+	Local $pfade[4] = ["C:\medoff\medoff.exe", "C:\INDAMED\medoff.exe", "D:\medoff\medoff.exe", "D:\INDAMED\medoff.exe"]
+	For $p In $pfade
+		If FileExists($p) Then Return $p
+	Next
+	Return ""
+EndFunc
+
+; sichtbares Fenster von medoff.exe mit einem Kennwortfeld ([MOStart] Kennwortfeld=, sonst ein Edit mit Kennwortzeichen)
+Func MOAnmeldefenster(ByRef $hAnm, ByRef $hFeld)
+	Local $l = WinList()
+	For $i = 1 To $l[0][0]
+		If Not BitAND(WinGetState($l[$i][1]), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($l[$i][1])) <> "medoff.exe" Then ContinueLoop
+		Local $ctl = Einst("MOStart", "Kennwortfeld", "")
+		If $ctl <> "" Then
+			Local $h = ControlGetHandle($l[$i][1], "", $ctl)
+			If Not @error Then
+				$hAnm = $l[$i][1]
+				$hFeld = $h
+				Return True
+			EndIf
+			ContinueLoop
+		EndIf
+		Local $k = _WinAPI_EnumChildWindows($l[$i][1], True)
+		If @error Then ContinueLoop
+		For $j = 1 To $k[0][0]
+			; EM_GETPASSWORDCHAR: <> 0 bei einem Kennwortfeld
+			Local $r = DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $k[$j][0], "uint", 0xD2, "wparam", 0, "lparam", 0)
+			If Not @error And $r[0] <> 0 And BitAND(WinGetState($k[$j][0]), 2) Then
+				$hAnm = $l[$i][1]
+				$hFeld = $k[$j][0]
+				Return True
+			EndIf
+		Next
+	Next
+	Return False
+EndFunc
+
+; ==================================================================================================================
+; 8.12.26: MOReiter.exe Kennwort: fragt das Anmeldekennwort fuer Medical Office ab und legt es mit DPAPI verschluesselt
+; (nur dieser Windows-Benutzer auf diesem PC kann es lesen) in der Datei [MOStart] KennwortDatei= ab (nur in
+; MOReiter-Praxis.ini, ohne Pfad im Ordner von MOReiter unter %APPDATA%); leer = loeschen
+Func KennwortHinterlegen()
+	Local $kw = InputBox("MOReiter", "Kennwort f" & ChrW(252) & "r die Anmeldung in Medical Office (wird verschl" & ChrW(252) & "sselt nur f" & _
+			ChrW(252) & "r diesen Windows-Benutzer auf diesem PC gespeichert; leer lassen zum L" & ChrW(246) & "schen):", "", "*", 420, 160)
+	If @error Then Return False
+	Local $datei = KennwortDatei()
+	If $datei = "" Then Return MsgBox(16, "MOReiter", "In MOReiter-Praxis.ini fehlt [MOStart] KennwortDatei=") And False
+	If $kw = "" Then
+		FileDelete($datei)
+		MsgBox(64, "MOReiter", "Hinterlegtes Kennwort gel" & ChrW(246) & "scht.")
+		Return True
+	EndIf
+	Local $b = DpapiSchuetzen($kw)
+	$kw = ""
+	If @error Then Return MsgBox(16, "MOReiter", "Verschl" & ChrW(252) & "sseln fehlgeschlagen") And False
+	DirCreate(@AppDataDir & "\MOReiter")
+	Local $h = FileOpen($datei, 2)
+	FileWrite($h, StringTrimLeft(String($b), 2))
+	FileClose($h)
+	If KennwortLesen() = "" Then Return MsgBox(16, "MOReiter", "Kennwort lie" & ChrW(223) & " sich nicht wieder lesen") And False
+	MsgBox(64, "MOReiter", "Kennwort hinterlegt.")
+	Return True
+EndFunc
+
+; 9.12.26: Datei des hinterlegten Kennworts aus [MOStart] KennwortDatei= (ohne Pfad: im Ordner von MOReiter unter %APPDATA%)
+Func KennwortDatei()
+	Local $n = Einst("MOStart", "KennwortDatei", "")
+	If $n = "" Then Return ""
+	If Not StringInStr($n, "\") Then $n = @AppDataDir & "\MOReiter\" & $n
+	Return $n
+EndFunc
+
+Func KennwortLesen()
+	If KennwortDatei() = "" Then Return ""
+	Local $hex = StringStripWS(FileRead(KennwortDatei()), 8)
+	If $hex = "" Then Return ""
+	Local $t = DpapiOeffnen(Binary("0x" & $hex))
+	If @error Then Return ""
+	Return $t
+EndFunc
+
+Func DpapiSchuetzen($text)
+	Local $b = StringToBinary($text, 4)
+	Local $daten = DllStructCreate("byte[" & BinaryLen($b) & "]")
+	DllStructSetData($daten, 1, $b)
+	Local $ein = DllStructCreate("dword cb;ptr pb"), $aus = DllStructCreate("dword cb;ptr pb")
+	DllStructSetData($ein, "cb", BinaryLen($b))
+	DllStructSetData($ein, "pb", DllStructGetPtr($daten))
+	Local $r = DllCall("crypt32.dll", "bool", "CryptProtectData", "struct*", $ein, "wstr", "MOReiter", "ptr", 0, "ptr", 0, "ptr", 0, "dword", 1, "struct*", $aus)
+	If @error Or Not $r[0] Then Return SetError(1, 0, Binary(""))
+	Local $erg = DllStructGetData(DllStructCreate("byte[" & DllStructGetData($aus, "cb") & "]", DllStructGetData($aus, "pb")), 1)
+	DllCall("kernel32.dll", "handle", "LocalFree", "handle", DllStructGetData($aus, "pb"))
+	Return $erg
+EndFunc
+
+Func DpapiOeffnen($bin)
+	Local $daten = DllStructCreate("byte[" & BinaryLen($bin) & "]")
+	DllStructSetData($daten, 1, $bin)
+	Local $ein = DllStructCreate("dword cb;ptr pb"), $aus = DllStructCreate("dword cb;ptr pb")
+	DllStructSetData($ein, "cb", BinaryLen($bin))
+	DllStructSetData($ein, "pb", DllStructGetPtr($daten))
+	Local $r = DllCall("crypt32.dll", "bool", "CryptUnprotectData", "struct*", $ein, "ptr", 0, "ptr", 0, "ptr", 0, "ptr", 0, "dword", 1, "struct*", $aus)
+	If @error Or Not $r[0] Then Return SetError(1, 0, "")
+	Local $erg = BinaryToString(DllStructGetData(DllStructCreate("byte[" & DllStructGetData($aus, "cb") & "]", DllStructGetData($aus, "pb")), 1), 4)
+	DllCall("kernel32.dll", "handle", "LocalFree", "handle", DllStructGetData($aus, "pb"))
+	Return $erg
 EndFunc
