@@ -12024,8 +12024,12 @@ Func BriefversandAblauf($pid, $probe)
 	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(20, "vor Enter ist nicht mehr Pat. " & $pid & " offen")
 	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return BVFehler(20, "Karteikarte hat keinen Fokus")
 	TasteEinspeisen(0x0D, False)
-	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "20")))
-	If Not $hBV Then Return BVFehler(20, "Briefversand ging nicht auf")
+	; 9.12.26: 60 s statt 20 (Pat. mit handgeschriebenem Brief: Briefversand kam spaeter), sonst Bildschirmfoto
+	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "60")))
+	If Not $hBV Then
+		BVFoto("keinbriefversand")
+		Return BVFehler(20, "Briefversand ging nicht auf")
+	EndIf
 	Sleep(Int(Einst("Briefversand", "FensterRuhe", "1500")))
 	; 9.12.26: ohne Empfaenger zeigt MO womoeglich eine Meldung mit gleichem Titel statt des Briefversands: nur ein
 	; TClientWindowForm mit Betreff-Feld gilt, sonst Fenster protokollieren, schliessen und melden
