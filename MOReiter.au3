@@ -12186,6 +12186,7 @@ Func BriefversandAblauf($pid, $probe)
 	Local $vor = BVLtagBriefe($pid, 0, $eintragsart)
 	If @error Then Return BVFehler(10, "medoff: " & $vor)
 	Local $vorNr = (UBound($vor) > 0) ? $vor[0][0] : 0
+	MOHinweiseSchliessen("bei Pat. " & $pid)
 	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(10, "vor dem Einfuegen ist nicht mehr Pat. " & $pid & " offen")
 	Local $ok = BriefEinfuegen()
 	; der neue Eintrag: genau einer, juenger als alle bisherigen
@@ -12338,6 +12339,8 @@ Func BVPatientKartei($hMO, $pid)
 	Local $fehler = MOPatientOeffnen($hMO, $pid)
 	If $fehler <> "" Then Return "Patient nicht geoeffnet: " & $fehler
 	If Not BVPatientWarten($hMO, $pid, 15000) Then Return "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO)
+	; 9.12.26: z.B. "Geburtstag !!!" kommt kurz nach dem Oeffnen und sperrt MO (Brief aus der Vorlage ging sonst nicht auf)
+	MOHinweiseSchliessen("bei Pat. " & $pid, Int(Einst("Briefversand", "HinweisWarten", "2000")))
 	If Not Reiter("Kartei") Then Return "Anwenderansicht Kartei nicht gewaehlt"
 	Sleep(Int(Einst("Briefversand", "KarteiWarten", "1500")))
 	Local $filter = Int(Einst("Briefversand", "Filter", "1"))
@@ -12345,6 +12348,7 @@ Func BVPatientKartei($hMO, $pid)
 		If Not FilterWahl($filter - 1) Then Return "Filter " & $filter & " der Kartei nicht gewaehlt: " & $gMeldung
 		Sleep(Int(Einst("Filter", "Warten", $defFilterWarten)) + 500)
 	EndIf
+	MOHinweiseSchliessen("bei Pat. " & $pid)
 	Return ""
 EndFunc
 
@@ -12785,6 +12789,8 @@ Func MOBereit()
 		MOStartLog("MO hat die Datenbankverbindung verloren, starte MO neu")
 		MOBeenden()
 	EndIf
+	; 9.12.26: von einem frueheren Lauf stehen gebliebener Hinweis (z.B. "Geburtstag !!!") sperrt MO
+	MOHinweiseSchliessen("vor dem Start")
 	; vorbeugend: laeuft MO laenger als [MOStart] NeustartStunden= (Vorgabe 0 = nie), neu starten, bevor die
 	; Verbindung im Leerlauf verloren geht und die Meldung erst mitten im Ablauf kommt
 	Local $std = Int(Einst("MOStart", "NeustartStunden", "0")), $alter = ($std > 0) ? MOLaufzeitStunden() : -1
@@ -12913,6 +12919,32 @@ Func MODBFehlerSchliessen($wo)
 		If Not WinWaitClose($h, "", 3) Then WinClose($h)
 	Next
 	Return $gefunden
+EndFunc
+
+; 9.12.26: Hinweise von medoff.exe, die beim Oeffnen eines Patienten kommen und MO sperren (z.B. "Geburtstag !!!"),
+; mit OK schliessen: Titel aus [Briefversand] HinweisTitel= (mehrere mit |). Nur fuer die Automatik (Briefversand,
+; MOBereit), nicht fuer die Bedienung von Hand. Ins Protokoll nur der Titel (der Text nennt den Patienten).
+; Wartet bis $ms Millisekunden auf einen solchen Hinweis; Anzahl der geschlossenen
+Func MOHinweiseSchliessen($wo, $ms = 0)
+	Local $titel = StringSplit(Einst("Briefversand", "HinweisTitel", "Geburtstag !!!"), "|"), $n = 0, $t = TimerInit()
+	Do
+		Local $l = WinList("[CLASS:#32770]")
+		For $i = 1 To $l[0][0]
+			Local $h = $l[$i][1], $passt = False
+			For $j = 1 To $titel[0]
+				If StringStripWS($titel[$j], 3) <> "" And $l[$i][0] = StringStripWS($titel[$j], 3) Then $passt = True
+			Next
+			If Not $passt Or Not BitAND(WinGetState($h), 2) Then ContinueLoop
+			If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+			MOStartLog("Hinweis '" & $l[$i][0] & "' " & $wo & " mit OK geschlossen")
+			ControlClick($h, "", "[CLASS:Button; INSTANCE:1]")
+			If Not WinWaitClose($h, "", 3) Then WinClose($h)
+			$n += 1
+		Next
+		If $n > 0 Or TimerDiff($t) >= $ms Then ExitLoop
+		Sleep(250)
+	Until False
+	Return $n
 EndFunc
 
 ; 9.12.26: wie viele volle Stunden medoff.exe schon laeuft (-1 = laeuft nicht oder unbekannt)
