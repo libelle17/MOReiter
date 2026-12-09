@@ -11981,18 +11981,8 @@ Func BriefversandAblauf($pid, $probe)
 	If @error Then Return BVFehler(10, "Medical Office nicht gefunden")
 	; genau ein offener Brief dieses Patienten (sonst nimmt BriefEinfuegen womoeglich den falschen)
 	If BriefFensterZahl($pid) <> 1 Then Return BVFehler(10, BriefFensterZahl($pid) & " offene Arztbrief-Fenster zu Pat. " & $pid & " (erwartet 1)")
-	Local $fehler = MOPatientOeffnen($hMO, $pid)
-	If $fehler <> "" Then Return BVFehler(10, "Patient nicht geoeffnet: " & $fehler)
-	If Not BVPatientWarten($hMO, $pid, 15000) Then Return BVFehler(10, "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO))
-	If Not Reiter("Kartei") Then Return BVFehler(10, "Anwenderansicht Kartei nicht gewaehlt")
-	Sleep(Int(Einst("Briefversand", "KarteiWarten", "1500")))
-	; Filter "Alle Eintraege" ([Briefversand] Filter=, Nummer wie Strg+Alt+1 ...; 0 = keinen waehlen): unter einem anderen
-	; Filter (z.B. Medplan) waere die neue Briefzeile nicht zu sehen und Enter ginge ins Leere
-	Local $filter = Int(Einst("Briefversand", "Filter", "1"))
-	If $filter > 0 Then
-		If Not FilterWahl($filter - 1) Then Return BVFehler(10, "Filter " & $filter & " der Kartei nicht gewaehlt: " & $gMeldung)
-		Sleep(Int(Einst("Filter", "Warten", $defFilterWarten)) + 500)
-	EndIf
+	Local $fehler = BVPatientKartei($hMO, $pid)
+	If $fehler <> "" Then Return BVFehler(10, $fehler)
 	Local $eintragsart = Int(Einst("Briefversand", "Eintragsart", "848"))
 	Local $vor = BVLtagBriefe($pid, 0, $eintragsart)
 	If @error Then Return BVFehler(10, "medoff: " & $vor)
@@ -12017,23 +12007,52 @@ Func BriefversandAblauf($pid, $probe)
 	WEnd
 	If Not MetVorn($hMO) Then Return BVFehler(20, "Zentrale laesst sich nicht nach vorn holen")
 	Sleep(Int(Einst("Briefversand", "NachEinfuegen", "1000")))
-	Local $hGrid = KarteiListe($hMO)
-	If Not $hGrid Then Return BVFehler(20, "Karteikarte nicht gefunden")
-	ControlFocus($hMO, "", $hGrid)
-	Sleep(200)
-	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(20, "vor Enter ist nicht mehr Pat. " & $pid & " offen")
-	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return BVFehler(20, "Karteikarte hat keinen Fokus")
-	TasteEinspeisen(0x0D, False)
-	; 9.12.26: 60 s statt 20 (Pat. mit handgeschriebenem Brief: Briefversand kam spaeter), sonst Bildschirmfoto
-	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "60")))
+	Local $dbf = False, $hBV
+	; [Briefversand] TestDBFehler=1: nur zum Testen (mit "probe"), tut beim ersten Enter so, als kaeme "Datenbank Fehler"
+	If Int(Einst("Briefversand", "TestDBFehler", "0")) = 1 And $probe Then
+		BriefLog("Auto: TestDBFehler: statt Enter wie nach 'Datenbank Fehler' weiter")
+		$hBV = 0
+		$dbf = True
+	Else
+		$hBV = BVEnterBriefversand($hMO, $pid, $dbf)
+		If $hBV = -1 Then Return BVFehler(20, $gMeldung)
+	EndIf
+	; 9.12.26: MO hat die Datenbankverbindung verloren (Leerlauf, MariaDB neu gestartet): Meldung ist zu; MO neu starten,
+	; Patient und Kartei wieder oeffnen, zur schon eingefuegten Briefzeile gehen und noch einmal Enter
+	If Not $hBV And $dbf Then
+		BriefLog("Auto: 'Datenbank Fehler' statt Briefversand, starte MO neu und nehme die eingefuegte Briefzeile")
+		MOBeenden()
+		If Not MOBereit() Then Return BVFehler(20, "nach 'Datenbank Fehler' MO nicht wieder bereit; Brief steht in der Kartei")
+		$hMO = WinGetHandle($MOFenster)
+		$fehler = BVPatientKartei($hMO, $pid)
+		If $fehler <> "" Then Return BVFehler(20, "nach Neustart von MO: " & $fehler & "; Brief steht in der Kartei")
+		Local $hGrid = KarteiListe($hMO)
+		If Not $hGrid Then Return BVFehler(20, "nach Neustart von MO: Karteikarte nicht gefunden; Brief steht in der Kartei")
+		; nur, wenn der Brief laut medoff noch der neueste Eintrag ist: dann markiert Strg+Ende, einmal hoch genau ihn
+		; (Strg+Ende landet in der leeren Eingabezeile darunter). Der ePA-Pfeil taugt nicht zur Pruefung (ohne ePA rot
+		; durchgestrichen). Sonst lieber von Hand, damit nie ein anderer Brief verschickt wird
+		Local $k = BVLtagDanach($pid, $gBVErgebnis.Item("Ltag"))
+		If @error Then Return BVFehler(20, "nach Neustart von MO medoff nicht lesbar; Brief steht in der Kartei")
+		If $k <> 0 Then Return BVFehler(20, "nach Neustart von MO: " & $k & " neuere Eintraege nach dem Brief, nicht wiederholt; Brief steht in der Kartei")
+		ControlFocus($hMO, "", $hGrid)
+		Sleep(200)
+		If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return BVFehler(20, "nach Neustart von MO: Karteikarte hat keinen Fokus; Brief steht in der Kartei")
+		TasteEinspeisen(0x23, False, True)
+		Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+		TasteEinspeisen(0x26, False)
+		Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+		BriefLog("Auto: nach Neustart von MO Briefzeile (neuester Eintrag) markiert, Enter")
+		$dbf = False
+		$hBV = BVEnterBriefversand($hMO, $pid, $dbf)
+		If $hBV = -1 Then Return BVFehler(20, "nach Neustart von MO: " & $gMeldung & "; Brief steht in der Kartei")
+		If Not $hBV And $dbf Then
+			MOBeenden()
+			Return BVFehler(20, "Briefversand ging nicht auf: MO meldet auch nach Neustart Datenbank Fehler, MO beendet; " & _
+					"Brief steht in der Kartei")
+		EndIf
+	EndIf
 	If Not $hBV Then
 		BVFoto("keinbriefversand")
-		; 9.12.26: MO danach beenden, damit MOBereit vor dem naechsten Brief neu startet und anmeldet
-		If MODBFehlerSchliessen("statt Briefversand") Then
-			MOBeenden()
-			Return BVFehler(20, "Briefversand ging nicht auf: MO meldet Datenbank Fehler (Verbindung verloren), MO " & _
-					"beendet; Brief steht schon in der Kartei")
-		EndIf
 		Return BVFehler(20, "Briefversand ging nicht auf")
 	EndIf
 	Sleep(Int(Einst("Briefversand", "FensterRuhe", "1500")))
@@ -12113,6 +12132,52 @@ EndFunc
 ; Leistungsziffer, Eintragsart 12) und markiert sie; sie stehen in der Kartei unter dem Brief (neueste unten). Ihre Zahl
 ; $k steht in medoff (juenger als der Brief-Eintrag): $k Zeilen hoch; dort muss der hellblaue ePA-Pfeil stehen.
 ; "" = Briefzeile markiert, sonst der Grund
+; 9.12.26: Patient oeffnen, Anwenderansicht Kartei, Filter "Alle Eintraege" ([Briefversand] Filter=, Nummer wie
+; Strg+Alt+1 ...; 0 = keinen waehlen; unter einem anderen Filter, z.B. Medplan, waere die Briefzeile nicht zu sehen);
+; "" oder der Fehler
+Func BVPatientKartei($hMO, $pid)
+	Local $fehler = MOPatientOeffnen($hMO, $pid)
+	If $fehler <> "" Then Return "Patient nicht geoeffnet: " & $fehler
+	If Not BVPatientWarten($hMO, $pid, 15000) Then Return "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO)
+	If Not Reiter("Kartei") Then Return "Anwenderansicht Kartei nicht gewaehlt"
+	Sleep(Int(Einst("Briefversand", "KarteiWarten", "1500")))
+	Local $filter = Int(Einst("Briefversand", "Filter", "1"))
+	If $filter > 0 Then
+		If Not FilterWahl($filter - 1) Then Return "Filter " & $filter & " der Kartei nicht gewaehlt: " & $gMeldung
+		Sleep(Int(Einst("Filter", "Warten", $defFilterWarten)) + 500)
+	EndIf
+	Return ""
+EndFunc
+
+; 9.12.26: Enter in der Karteikarte (markierte Briefzeile) und auf den Briefversand warten ([Briefversand]
+; FensterWarten=, 60 s); kommt stattdessen "Datenbank Fehler", wird die Meldung geschlossen und $dbf = True.
+; Liefert das Fenster, 0 (nicht aufgegangen) oder -1 (Enter nicht moeglich, Grund in $gMeldung)
+Func BVEnterBriefversand($hMO, $pid, ByRef $dbf)
+	$dbf = False
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return BVMeldung("Karteikarte nicht gefunden")
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	If MOOffenePatId($hMO) <> $pid Then Return BVMeldung("vor Enter ist nicht mehr Pat. " & $pid & " offen")
+	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return BVMeldung("Karteikarte hat keinen Fokus")
+	TasteEinspeisen(0x0D, False)
+	Local $t = TimerInit(), $max = Int(Einst("Briefversand", "FensterWarten", "60")) * 1000
+	While TimerDiff($t) < $max
+		If WinExists($BriefTitel) Then Return WinGetHandle($BriefTitel)
+		If MODBFehlerSchliessen("statt Briefversand") Then
+			$dbf = True
+			Return 0
+		EndIf
+		Sleep(500)
+	WEnd
+	Return 0
+EndFunc
+
+Func BVMeldung($txt)
+	$gMeldung = $txt
+	Return -1
+EndFunc
+
 Func BVBriefzeileWaehlen($hMO, $pid)
 	Local $hGrid = KarteiListe($hMO)
 	If Not $hGrid Then Return "Karteikarte nicht gefunden"
