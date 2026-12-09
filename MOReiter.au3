@@ -50,6 +50,9 @@
 ;                              und umgekehrt, der Trennstrich wird uebersprungen), danach rechts die oberste
 ;                              Zeile der Liste (Alt darf fuer mehrere Schritte gehalten bleiben)
 ;            Alt+O             in der MO-Tagesuebersicht: Knopf "Offene To-Dos" druecken
+;            Alt+G             ("gehe zu") im Hauptfenster von Medical Office: Cursor in das Suchfeld oben in der
+;                              Kopfleiste, alter Inhalt markiert; Patientennummer, Geburtsdatum oder Name tippen,
+;                              Enter (schneller als F4 "Patient auswaehlen")
 ;            Strg+Alt+Umsch+K  Kalibrieren: Maus auf Reiter "Kartei" halten und druecken
 ;            Strg+Alt+Umsch+L  Kalibrieren: Maus auf Reiter "Krankenblatt" halten und druecken
 ;            Strg+Alt+Umsch+P  Kalibrieren: Maus auf Reiter "ePA" halten und druecken
@@ -78,6 +81,9 @@
 ;                              gewaehlt, damit nicht nebenbei Kurzwahl 1 angeklickt wird (eine einzelne 0
 ;                              bleibt dort die Taste 0, also Nr. 10). Die Folge endet mit dem Loslassen
 ;                              von Strg oder Alt, nach 3 Ziffern oder nach [Allgemein] FolgeZeit ms Pause
+;            Strg+Alt zweimal kurz antippen ([Allgemein] DoppelEinblendung=700 ms, 0 = aus): dieselben Schildchen
+;                              ohne Halten, bis EinblendungDauer=5000 ms um sind, eine Taste kommt oder ein anderes
+;                              Fenster vorn ist (ueber RemotePC kommt das Halten nicht an, Strg wird nach ~150 ms los)
 ;            Strg+Alt eine halbe Sekunde halten ([Allgemein] Einblendung=ms, 0 = nie): bis Strg oder
 ;                              Alt losgelassen wird, stehen gelbe Schildchen an allen Stellen im aktiven
 ;                              Fenster, auf die eine Taste gerade wirken wuerde:
@@ -323,6 +329,14 @@ Global $gTastenSperre = False
 ; Einblendung: Fenster mit den Schildchen, zugehoeriges Fenster und dessen Kurzwahl-Knoepfe,
 ; Beginn des Haltens von Strg+Alt (0 = nicht gehalten), schon versucht
 Global $gEinblendung = 0, $gEinblendungWnd = 0, $gEinblendungKnoepfe = 0, $gHaltStart = 0, $gEinblendungVersucht = False
+; 9.12.26: Strg+Alt zweimal kurz antippen zeigt die Schildchen ebenfalls (RemotePC laesst Strg nach etwa 150 ms selbst los,
+; auch wenn es gehalten wird, so dass das Halten dort nie ankommt): Beginn des laufenden Tipps (beide gehalten, 0 = keiner),
+; noch keine andere Taste dabei, Ende des ersten Tipps (0 = keiner); hoechstens [Allgemein] DoppelEinblendung= ms (0 = aus)
+; zwischen den Tipps; dann stehen die Schildchen ab $gEinblendungFest bis [Allgemein] EinblendungDauer= ms, bis zur
+; naechsten Taste oder bis ein anderes Fenster vorn ist ($gFestWnd)
+Const $defDoppelEinblendung = 700, $defEinblendungDauer = 5000
+Global $gTippBeginn = 0, $gTippSauber = False, $gTippErst = 0, $gDoppelEinblendung = $defDoppelEinblendung, _
+		$gEinblendungFest = 0, $gFestWnd = 0
 ; Tastatur-Hook: der Rueckruf merkt sich nur die Aufgabe, ausgefuehrt wird sie in der Hauptschleife,
 ; weil Windows einen Hook, der zu lange braucht, stillschweigend abhaengt
 Global $gHook = 0, $gAufgabe = "", $gGehalten = 0, $gGehaltenZeit = 0
@@ -588,8 +602,36 @@ Func TastenHook($nCode, $wParam, $lParam)
 				If $andere And $gAltGrAbstand > 0 And BitAND($kb.flags, 0x10) And $gAltScan = 0x38 _
 						And TimerDiff($strg ? $gAltZeit : $gStrgZeit) <= $gAltGrAbstand Then $gAltGrVerdacht = True
 			EndIf
+			; 9.12.26: Doppeltipp Strg+Alt (s. $gTippBeginn): ein Tipp beginnt mit dem ersten gedrueckten Strg/Alt
+			If $unten And Not ($gGehaltenMod[0] Or $gGehaltenMod[1] Or $gGehaltenMod[2]) Then
+				$gTippBeginn = 0
+				$gTippSauber = True
+			EndIf
 			$gGehaltenMod[$vk - 0xA2] = $unten
-			If Not ($gGehaltenMod[0] Or $gGehaltenMod[1] Or $gGehaltenMod[2]) Then $gLosGemeldet = False
+			If $unten And $gTippBeginn = 0 And ($gGehaltenMod[0] Or $gGehaltenMod[1]) And $gGehaltenMod[2] Then $gTippBeginn = TimerInit()
+			; AltGr einer Fernsteuerung ist kein Tipp
+			If $gAltGrVerdacht Then $gTippSauber = False
+			If Not ($gGehaltenMod[0] Or $gGehaltenMod[1] Or $gGehaltenMod[2]) Then
+				$gLosGemeldet = False
+				; Tipp zu Ende: kurz, beide gehalten, keine andere Taste dabei
+				If Not $unten Then
+					If $gDoppelEinblendung > 0 And $gTippBeginn And $gTippSauber And TimerDiff($gTippBeginn) < $gDoppelEinblendung Then
+						If $gTippErst And TimerDiff($gTippErst) <= $gDoppelEinblendung Then
+							$gTippErst = 0
+							$gEinblendungFest = TimerInit()
+						Else
+							$gTippErst = TimerInit()
+						EndIf
+					Else
+						$gTippErst = 0
+					EndIf
+					$gTippBeginn = 0
+				EndIf
+			EndIf
+		ElseIf Not ($wParam = $WM_KEYUP Or $wParam = $WM_SYSKEYUP) Then
+			; jede andere Taste (auch Umsch, AltGr, Windowstaste) macht den laufenden und den ersten Tipp ungueltig
+			$gTippSauber = False
+			$gTippErst = 0
 		EndIf
 		If $gTastenProtokoll Then TasteProtokollieren($kb, $wParam)
 		If $wParam = $WM_KEYUP Or $wParam = $WM_SYSKEYUP Then
@@ -765,6 +807,8 @@ Func HookAufgabe($vk)
 	If ($vk = 0x26 Or $vk = 0x28) And AltAllein() And Not Gedrueckt(0x10) And TagesAktiv() Then Return ($vk = 0x26) ? "BereichHoch" : "BereichRunter"
 	; 26.11.26: Alt+O dort: Knopf "Offene To-Dos"
 	If $vk = 0x4F And AltAllein() And Not Gedrueckt(0x10) And TagesAktiv() Then Return "OffeneToDosKlick"
+	; 9.12.26: Alt+G im Hauptfenster von Medical Office: Suchfeld der Kopfleiste ("gehe zu" Patient)
+	If $vk = 0x47 And AltAllein() And Not Gedrueckt(0x10) And MOAktiv() Then Return "GeheZu"
 	; Esc allein im Briefversand: Abbrechen
 	If $vk = 0x1B And Not (Gedrueckt(0x10) Or Gedrueckt(0x11) Or Gedrueckt(0x12) Or Gedrueckt(0x5B) Or Gedrueckt(0x5C)) _
 			And BriefAktiv() Then Return "Brief:Abbrechen"
@@ -1015,6 +1059,28 @@ EndFunc
 ; blendet nach $defEinblendung ms Halten von Strg+Alt (ohne Umschalt) die Nummern ein, beim
 ; Loslassen wieder aus; je Halten nur ein Versuch, weil die Knopfsuche Zeit kostet
 Func EinblendungPruefen()
+	; 9.12.26: nach Doppeltipp von Strg+Alt stehen die Schildchen ohne Halten, bis EinblendungDauer um ist, eine Taste
+	; gedrueckt wurde oder ein anderes Fenster vorn ist (Strg+Alt+Taste blendet sie in Ausfuehren ohnehin aus)
+	If $gEinblendungFest Then
+		Local $vorn = _WinAPI_GetForegroundWindow()
+		If $gFestWnd = 0 Then
+			$gFestWnd = $vorn
+			$gHaltStart = 0
+			EinblendungWeg()
+			EinblendungZeigen()
+			$gEinblendungVersucht = True
+			Return
+		EndIf
+		If TimerDiff($gEinblendungFest) < Int(Einst("Allgemein", "EinblendungDauer", $defEinblendungDauer)) _
+				And TimerDiff($gTasteZeit) > TimerDiff($gEinblendungFest) And $vorn = $gFestWnd Then Return
+		$gEinblendungFest = 0
+		$gFestWnd = 0
+		$gEinblendungVersucht = False
+		If $gEinblendung Then EinblendungWeg()
+		; haelt man Strg+Alt gerade (echte Tastatur), gilt wieder das Halten
+		If StrgAlt() Then $gEinblendungVersucht = True
+		Return
+	EndIf
 	If Not StrgAlt() Or Gedrueckt(0x10) Then
 		$gHaltStart = 0
 		$gEinblendungVersucht = False
@@ -1144,6 +1210,7 @@ Func MOPositionen($hWnd, ByRef $pos)
 		EndIf
 	EndIf
 	KnopfPos($pos, LetztePatKnopf($hWnd), "Z")
+	KnopfPos($pos, MOSuchfeld($hWnd), "Alt+G")
 	KnopfPos($pos, MenueKnopf($hWnd), "Leer")
 	Local $hGrid = KarteiListe($hWnd), $hx, $hy
 	If $hGrid And HochladenStelle($hGrid, $hx, $hy) = "" Then PosDazu($pos, $hx, $hy, "H")
@@ -1403,6 +1470,7 @@ Func Ausfuehren($aufgabe)
 	If $aufgabe = "Abhaken" Then Return Abhaken()
 	If $aufgabe = "BereichHoch" Then Return BereichWechsel(-1)
 	If $aufgabe = "OffeneToDosKlick" Then Return OffeneToDosKlick()
+	If $aufgabe = "GeheZu" Then Return GeheZu()
 	If $aufgabe = "BereichRunter" Then Return BereichWechsel(1)
 	If $aufgabe = "Hochladen" Then Return Hochladen()
 	If $aufgabe = "Fensterliste" Then Return FensterListe()
@@ -3410,6 +3478,7 @@ Func AufrufeLaden()
 	$gEinmalSpeichern = (Einst("Aufrufe", "EinmalTippen", "zeigen") = "speichern")
 	$gAltGrAbstand = Int(Einst("Allgemein", "AltGrAbstand", "50"))
 	$gTastenProtokoll = (Einst("Allgemein", "TastenProtokoll", "0") = "1")
+	$gDoppelEinblendung = Int(Einst("Allgemein", "DoppelEinblendung", $defDoppelEinblendung))
 	; Brief einfuegen: zwei Buchstaben a-z, sonst aus
 	Local $beFolge = StringLower(StringStripWS(Einst("BriefEinfuegen", "Folge", $defBEFolge), 8))
 	$gBEZeit = Int(Einst("BriefEinfuegen", "Zeit", $defBEZeit))
@@ -12603,19 +12672,50 @@ Func MOPatientOeffnen($hMO, $pid)
 		MetVorn($hMO)
 		Return ""
 	EndIf
+	Local $hFeld = 0
+	Local $fehler = MOSuchfeldFokus($hMO, $hFeld)
+	If $fehler <> "" Then Return $fehler
+	DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hFeld, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
+	Sleep(50)
+	Send($pid, 1)
+	Local $ok = False
+	For $i = 1 To 100
+		Sleep(20)
+		If ControlGetText($hMO, "", $hFeld) == $pid Then
+			$ok = True
+			ExitLoop
+		EndIf
+	Next
+	If Not $ok Then Return "im MO-Suchfeld steht nicht genau '" & $pid & "', daher kein Return"
+	Send("{ENTER}")
+	Sleep(500)
+	Send("{ENTER}")
+	Return ""
+EndFunc
+
+; 9.12.26: Suchfeld oben in der Kopfleiste von Medical Office ("Suche nach Patientenname, Geburtsdatum oder ID", Klasse
+; TAlnumEdit, in den obersten 120 Bildpunkten des Hauptfensters); 0, wenn nicht da oder unsichtbar
+; Aufruf in: MOSuchfeldFokus, MOPositionen
+Func MOSuchfeld($hMO)
 	Local $pMO = WinGetPos($hMO)
-	If @error Then Return "MO-Hauptfenster nicht lesbar"
-	Local $kinder = _WinAPI_EnumChildWindows($hMO, True), $hFeld = 0
-	If @error Then Return "Fenster von MO nicht lesbar"
+	If @error Then Return 0
+	Local $kinder = _WinAPI_EnumChildWindows($hMO, True)
+	If @error Then Return 0
 	For $i = 1 To $kinder[0][0]
 		If $kinder[$i][1] <> "TAlnumEdit" Then ContinueLoop
 		Local $p = WinGetPos($kinder[$i][0])
 		If @error Then ContinueLoop
-		If $p[1] <= $pMO[1] + 120 And $p[2] > 0 Then
-			$hFeld = $kinder[$i][0]
-			ExitLoop
-		EndIf
+		If $p[1] <= $pMO[1] + 120 And $p[2] > 0 Then Return $kinder[$i][0]
 	Next
+	Return 0
+EndFunc
+
+; 9.12.26 (aus MOPatientOeffnen): MO nach vorn, in das Suchfeld der Kopfleiste klicken (nur, wenn unter der Feldmitte
+; wirklich das Suchfeld liegt; die Maus kommt zurueck) und warten, bis es den Eingabefokus hat; $hFeld = das Suchfeld.
+; Rueckgabe "" bei Erfolg, sonst der Grund
+; Aufruf in: MOPatientOeffnen, GeheZu
+Func MOSuchfeldFokus($hMO, ByRef $hFeld)
+	$hFeld = MOSuchfeld($hMO)
 	If Not $hFeld Then Return "Suchfeld (TAlnumEdit) in der MO-Kopfleiste nicht gefunden"
 	Local $ok = False, $x = 0, $y = 0, $tPunkt = DllStructCreate($tagPOINT)
 	For $i = 1 To 5
@@ -12652,22 +12752,23 @@ Func MOPatientOeffnen($hMO, $pid)
 		EndIf
 	Next
 	If Not $ok Then Return "MO-Suchfeld hat nach dem Klick keinen Eingabefokus"
-	DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hFeld, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
-	Sleep(50)
-	Send($pid, 1)
-	$ok = False
-	For $i = 1 To 100
-		Sleep(20)
-		If ControlGetText($hMO, "", $hFeld) == $pid Then
-			$ok = True
-			ExitLoop
-		EndIf
-	Next
-	If Not $ok Then Return "im MO-Suchfeld steht nicht genau '" & $pid & "', daher kein Return"
-	Send("{ENTER}")
-	Sleep(500)
-	Send("{ENTER}")
 	Return ""
+EndFunc
+
+; 9.12.26: Alt+G ("gehe zu") im Hauptfenster von Medical Office: Cursor in das Suchfeld der Kopfleiste, alter Inhalt
+; markiert; dort Patientennummer, Geburtsdatum oder Name tippen und Enter (schneller als F4 "Patient auswaehlen")
+; 9.12.26: nicht auf das Loslassen von Alt warten, sondern Alt per ModifierAus als losgelassen melden (ueber RemotePC
+; hielt man Alt sonst bis zu 3 s, ohne dass etwas geschah, und tippte G erneut)
+; Aufruf in: Ausfuehren
+Func GeheZu()
+	Local $hMO = _WinAPI_GetForegroundWindow()
+	If Not MOAktiv() Then Return False
+	; Alt maskieren (sonst Menueleiste) und Windows gegenueber loslassen, damit der Klick ohne Alt ankommt
+	ModifierAus()
+	Local $hFeld = 0, $fehler = MOSuchfeldFokus($hMO, $hFeld)
+	If $fehler <> "" Then Return Meldung($fehler)
+	DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hFeld, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
+	Return True
 EndFunc
 
 ; ==================================================================================================================

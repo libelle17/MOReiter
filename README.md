@@ -18,6 +18,8 @@ Bedienung, ganz ohne Datenbankzugriff:
 - Krankenblattfilter (Filter-Reiter links oder unten): Strg+Alt+1, 2, 3 … bzw. Ziffernblock,
 - Diagnose-Kurzwahl: Strg+Alt+1, 2, 3 … bzw. Ziffernblock,
 - Termine des Patienten zeigen, solange Strg+Alt+T gehalten wird – aus jedem Programm,
+- Patient wechseln (Alt+G, „gehe zu“): Cursor in die Patientensuche oben, dann Nummer, Geburtsdatum oder Name und
+  Enter – ohne das langsame Fenster „Patient auswählen“ (F4),
 - Sprungmenü (Strg+Alt+J): alle für den Patienten eingerichteten Ziele (Laufzettel, Arztbrief, Explorer, Portale …)
   an der Maus, jedes mit seinem Buchstaben – in Medical Office, Tagesübersicht, Laufzettel, FreeCommander, Explorer,
 - Tagesübersicht: Strg+Alt+A hakt die offene Aufgabe ab, auf der der Tastaturcursor sitzt (blau markiert),

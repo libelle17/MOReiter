@@ -13,7 +13,8 @@ AltGr+2 3 7 8 9 0 ß weiterhin ² ³ { [ ] } \ liefern.
 
 TASTEN-EINBLENDUNG
 ----------------------------------------------------------------------------------------------------
-Strg+Alt eine halbe Sekunde halten: bis zum Loslassen stehen gelbe Schildchen an allen Stellen im
+Strg+Alt eine halbe Sekunde halten (oder Strg+Alt zweimal kurz antippen, z.B. über RemotePC, wo das Halten
+nicht ankommt; dann bis zur nächsten Taste bzw. 5 s): bis zum Loslassen stehen gelbe Schildchen an allen Stellen im
 aktiven Fenster, auf die gerade eine Taste wirken würde (Reiter, Filter mit ihrer Nummer, Pfeil zum
 Hochladen, Karteikarte, Diagnose-Kurzwahlen, Tagesübersicht, Briefversand). In der Karteikarte stehen
 unter den Spalten "Datum" und "Typ" auch "Gehe zu:" Strg+Umsch+G und "Suchen:" Strg+Umsch+F. Am rechten Rand
@@ -54,6 +55,8 @@ Strg+Alt+T          aus jedem Programm: die Termine des Patienten zeigen, solang
                     wird (Medical Office nach vorn, F6, Alt+T; beim Loslassen F6 und zurück ins
                     vorige Programm)
 Strg+Alt+Z          Liste der zuletzt geöffneten Patienten (Pfeil rechts neben der Patientensuche)
+Alt+G               "gehe zu": Cursor in die Patientensuche oben (alter Inhalt markiert), dann
+                    Patientennummer, Geburtsdatum oder Name tippen und Enter – schneller als F4
 Strg+Alt+Leertaste  Hauptmenü (drei Striche links oben)
 Strg+Alt+H          in der markierten Zeile der Karteikarte den hellblauen Pfeil nach oben anklicken
                     (in die ePA hochladen), im folgenden Fenster "Hochladen" drücken und einen danach
@@ -485,6 +488,9 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
 [Allgemein]   EchteMaus=1        mit der echten Maus klicken statt per Fensternachricht
               SucheLeeren=0      beim Reiterwechsel und bei der Filterwahl den Suchtext stehen lassen
               Einblendung=500    ms Halten bis zu den Schildchen, 0 = nie
+              DoppelEinblendung=700  Strg+Alt zweimal kurz antippen zeigt die Schildchen auch: höchstens so viele
+                                 ms je Tipp und dazwischen, 0 = aus
+              EinblendungDauer=5000  so viele ms stehen sie dann (oder bis zur nächsten Taste)
               FolgeZeit=2000     ms Pause, nach der eine Ziffernfolge neu beginnt
               AltGrAbstand=50    RemotePC liefert AltGr als linke Strg + linke Alt mit Scancode 0x38 (echte
                                  linke Alt: 0); kommen beide höchstens so viele ms nacheinander, gelten sie
