@@ -205,8 +205,9 @@ Global $gFilterInfo = ""
 ; Tagesuebersicht (gemessen 28.9.26, Pixel relativ zur Liste): Spalten "Bereich" und "Name",
 ; farbige Randspalte links, Kopfzeile, Zeilenhoehe, Farbe des eingedrueckten Knopfs "Offene To-Dos"
 Const $TagesKlasse = "TfrmTagesUebersicht"
-; zentrale Datei mit den Zugangsdaten zu quelle, dieselbe wie bei Dateilese ([Allgemein] QuelleZugang=)
-Const $defQuelleZugang = "\\linux1\dbverbfreigabe\dbverb.cfg"
+; zentrale Datei mit den Zugangsdaten zu quelle, dieselbe wie bei Dateilese ([Allgemein] QuelleZugang=, 9.12.26: nur
+; in MOReiter-Praxis.ini, wie Zugang=; Orte von Zugangsdateien stehen nicht im oeffentlichen Repo)
+Const $defQuelleZugang = ""
 Const $defBereichX = 470, $defNameX = 150, $defAbhakenWarten = 300, $defPfeilX = 26, $defPfeilY = 18, _
 		$defAbhakenRuhe = 500, $defAbhakenNachkontrolle = 500, _
 		$defWartVon = 380, $defWartBis = 485
@@ -2737,7 +2738,7 @@ Func DiagSucheStarten($neu = False)
 	; 32-bit-PowerShell: nur dort gibt es den MySQL-ODBC-Treiber (MOReiter.exe ist 32 bit, ohne Umleitung trotzdem ausdruecklich)
 	Local $exe = @WindowsDir & "\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
 	If Not FileExists($exe) Then $exe = "powershell.exe"
-	Local $zugang = Einst("Allgemein", "Zugang", "C:\Program Files (x86)\Dateilesen\Zugang.ini")
+	Local $zugang = Einst("Allgemein", "Zugang", "")
 	Local $server = RegWertDL("MOServer", "wser") & "," & RegWertDL("MORes", "wres")
 	$gDiagPid = Run('"' & $exe & '" -NoProfile -ExecutionPolicy Bypass -File "' & $ps & '" -Zugang "' & $zugang & '" -Server "' & $server & _
 			'" -Port "' & Einst("Allgemein", "MOPort", "2020") & '" -Zwischen "' & @AppDataDir & '\MOReiter\Diagnosen.tsv" -Stunden "' & _
@@ -6295,7 +6296,7 @@ EndFunc
 ; oder "quelle" ([SmartPixListe] QuelleServer=, QuellePort=); Zugangsdaten [medoff] bzw. [quelle] uid=, pwd= aus
 ; der Zugang.ini von Dateilese ([Allgemein] Zugang=); bei Fehler @error und der Fehlertext
 Func DBVerbinden($welche)
-	Local $zugang = Einst("Allgemein", "Zugang", "C:\Program Files (x86)\Dateilesen\Zugang.ini")
+	Local $zugang = Einst("Allgemein", "Zugang", "")
 	Local $uid = IniRead($zugang, $welche, "uid", ""), $pwd = IniRead($zugang, $welche, "pwd", "")
 	If $welche = "quelle" Then ZentraleZugangsdaten($uid, $pwd)
 	If $uid = "" Then Return SetError(1, 0, "Keine Zugangsdaten zu " & $welche & " (" & _

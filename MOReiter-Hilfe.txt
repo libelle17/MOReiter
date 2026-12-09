@@ -540,9 +540,10 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
                                  [Allgemein] QuelleZugang= oder [quelle] uid=, pwd= in der Zugang.ini
 [Zucker]      Libre=Portal:LibreView   Markierung, deren Text "Libre" enthält: dieser Befehl (Portal:...,
                                  Befehlszeile oder Taste aus [Aufrufe] wie Strg+S); leer = kein Abruf
-[Allgemein]   Zugang=...\Zugang.ini   Zugangsdaten zur Datenbank von Medical Office ([medoff] uid, pwd);
-              QuelleZugang=\\linux1\dbverbfreigabe\dbverb.cfg   Zugangsdaten zu quelle wie bei Dateilese,
-                                 gelten vor [quelle] in der Zugang.ini
+[Allgemein]   Zugang=            Pfad der Zugang.ini von Dateilese: Zugangsdaten zur Datenbank von Medical
+                                 Office ([medoff] uid, pwd); nur in MOReiter-Praxis.ini
+              QuelleZugang=      zentrale Datei mit den Zugangsdaten zu quelle wie bei Dateilese, gilt vor
+                                 [quelle] in der Zugang.ini; nur in MOReiter-Praxis.ini
               MOPort=2020        Server aus der Registry von Dateilese (MOServer, sonst wser; MORes, wres)
               Protokoll=1        diese Tasten mit Fokus und Entscheidung nach %APPDATA%\MOReiter\Aufrufe.log
 [Hochladen]   Warten=300, LeistungWarten=1500   ms bis "Hochladen" bzw. auf den Leistungsdialog
