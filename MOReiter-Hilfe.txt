@@ -64,8 +64,8 @@ Strg+Alt+F1         diese Hilfe bzw. holt sie wieder nach vorn (die Hilfe von Me
 Strg+Alt+D          Explorer mit einem Dokumentenordner des Patienten (z.B. p:\dok\<Pat_id>), in jedem
                     Fenster von Medical Office und ggf. im Patientenlaufzettel, in der Tagesübersicht mit
                     dem Patienten der markierten Zeile; ebenso im FreeCommander und in der Laborliste von Dateilese.
-                    Explorer-Fenster mit einem Patientenordner schließt MOReiter nach einer Stunde, gleich woher
-                    sie kommen (nicht, solange man darin arbeitet; [Dokumente] ExplorerZu=)
+                    Explorer- und FreeCommander-Fenster mit einem Patientenordner schließt MOReiter nach einer
+                    Stunde, gleich woher sie kommen (nicht, solange man darin arbeitet; [Dokumente] ExplorerZu=)
 Strg+Alt+J          Sprungmenü an der Maus: alle Ziele für den Patienten (Medical Office, Laufzettel, Arztbrief,
                     Übertrag, FreeCommander, Explorer, Onlinebefunde, Smart Pix, Zuckerportale zeigen oder
                     herunterladen), jedes mit seinem Buchstaben (tippen oder anklicken, Esc schließt; Explorer

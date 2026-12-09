@@ -405,7 +405,7 @@ Global $gFremd = False
 ; TT.MM.JJJJ" (Dok-Ordner ohne Pat_id), True in der Ablage der Downloads (p:\, Patient aus der markierten Datei)
 Global $gFremdHwnd = 0, $gFremdTitel = "", $gFremdOrt = "", $gFremdPid = 0, $gFremdName = "", $gFremdAuswahl = False
 Global $gFCTitelGeprueft = 0
-; 9.12.26: Explorer-Fenster mit einem Patientenordner: Fensternummer (Text) -> TimerInit seit dem ersten Sehen (DokFensterZu)
+; 9.12.26: Explorer- und FreeCommander-Fenster mit einem Patientenordner: Fensternummer (Text) -> TimerInit seit dem ersten Sehen (DokFensterZu)
 Global $gDokFenster = ObjCreate("Scripting.Dictionary")
 ; 6.12.26: Zuckerportale einmal getippt nur zeigen, zweimal schnell (innerhalb [Aufrufe] DoppelZeit= ms) auch
 ; herunterladen; $gSpeichern gilt fuer den laufenden Aufruf, $gDoppelAufgabe wartet auf den zweiten Tipp;
@@ -471,7 +471,8 @@ AdlibRegister("NeustartPruefen", 250)
 ; 6.12.26: Patient im vorderen FreeCommander/Explorer fuer Alt+Buchstabe merken
 FCTitelEinstellen()
 AdlibRegister("FremdPruefen", 300)
-; 9.12.26: Explorer-Fenster mit Patientenordnern nach [Dokumente] ExplorerZu= Minuten schliessen, gleich wer sie geoeffnet hat
+; 9.12.26: Explorer- und FreeCommander-Fenster mit Patientenordnern nach [Dokumente] ExplorerZu= Minuten schliessen,
+; gleich wer sie geoeffnet hat
 AdlibRegister("DokFensterZu", 60000)
 ; Strg+Alt+Esc auch als Hotkey des Systems: haengt MOReiter in einer Aufgabe, hat Windows den Hook evtl.
 ; schon abgehaengt (dann kaeme Alt+Esc, Fensterwechsel, durch); laeuft der Hook, schluckt er die Taste vorher
@@ -6897,12 +6898,14 @@ Func ExplorerWaechter(ByRef $alt)
 EndFunc
 
 ; 9.12.26: Adlib (jede Minute): Explorer-Fenster, deren Reiter alle einen Patientenordner (Dok\... bzw. DokUNC\...)
-; zeigen, nach [Dokumente] ExplorerZu= Minuten (Vorgabe 60, 0 = nie) schliessen. Ergaenzt den Waechter von Expaufruf.exe
-; (ExplorerWaechter), der je Fenster gestartet wird und dem Fenster schon mal verloren geht (am 9.12.26 standen
-; Patientenordner vom Vortag ohne Waechter offen), und erfasst auch Fenster, die anders geoeffnet wurden. Gezaehlt wird
-; ab dem ersten Sehen, nach einem Neustart von MOReiter also ab dann; wechselt ein Fenster aus dem Patientenordner
-; heraus, beginnt die Zeit neu. Wie dort bleibt ein Fenster offen, solange es vorn ist und in den letzten 5 Minuten
-; Maus oder Tastatur benutzt wurden.
+; zeigen, und FreeCommander, dessen Titel mit einem solchen Ordner beginnt ("<Pfad> - FreeCommander", s.
+; FCTitelEinstellen), nach [Dokumente] ExplorerZu= Minuten (Vorgabe 60, 0 = nie) schliessen. Ergaenzt die Waechter von
+; Expaufruf.exe bzw. FCAufruf.exe, die je Aufruf gestartet werden (am 9.12.26 standen Patientenordner vom Vortag ohne
+; Waechter offen), und erfasst auch anders geoeffnete Fenster (von Hand, alte Exe auf einem PC). Gezaehlt wird ab dem
+; ersten Sehen, nach einem Neustart von MOReiter also ab dann; zeigt ein Fenster zwischendurch keinen Patientenordner,
+; beginnt die Zeit neu. Wie bei den Waechtern bleibt ein Fenster offen, solange es (bzw. ein Fenster seines Prozesses)
+; vorn ist und in den letzten 5 Minuten Maus oder Tastatur benutzt wurden; der FreeCommander ausserdem, solange er
+; ein weiteres Fenster offen hat (Kopieren, Meldung, Einstellungen) oder sein Hauptfenster gesperrt ist.
 Func DokFensterZu()
 	Local $min = Number(Einst("Dokumente", "ExplorerZu", "60"))
 	If $min <= 0 Then Return
@@ -6913,35 +6916,40 @@ Func DokFensterZu()
 		ReDim $wurzeln[UBound($wurzeln) + 1]
 		$wurzeln[UBound($wurzeln) - 1] = $w
 	Next
-	; je Fenster (Nummer als Text: Zahlen als Schluessel findet das Dictionary nicht wieder): True, wenn alle seine Reiter in einem Patientenordner stehen; dazu der Ordner des ersten
-	Local $jetzt = ObjCreate("Scripting.Dictionary"), $ordner = ObjCreate("Scripting.Dictionary")
+	; je Fenster (Nummer als Text: Zahlen als Schluessel findet das Dictionary nicht wieder): True, wenn alle seine
+	; Reiter in einem Patientenordner stehen; dazu der Ordner des ersten (relativ zu Dok) und "Explorer" bzw. "FC"
+	Local $jetzt = ObjCreate("Scripting.Dictionary"), $ordner = ObjCreate("Scripting.Dictionary"), $art = ObjCreate("Scripting.Dictionary")
 	Local $sh = ObjCreate("Shell.Application")
-	If Not IsObj($sh) Then Return
-	; laeuft als Adlib evtl. mitten in einer Aufgabe, die $gComFehler gerade auswertet
-	Local $comVorher = $gComFehler
-	$gComFehler = ""
-	For $f In $sh.Windows()
-		Local $h = String(Int($f.HWND)), $p = $f.Document.Folder.Self.Path
-		If $gComFehler <> "" Or $h = "0" Then
-			$gComFehler = ""
-			ContinueLoop
-		EndIf
-		If _WinAPI_GetClassName(HWnd(Int($h))) <> "CabinetWClass" Then ContinueLoop
-		Local $dok = False, $rest = ""
-		For $w In $wurzeln
-			If StringLeft($p, StringLen($w) + 1) = $w & "\" And StringLen($p) > StringLen($w) + 1 Then
-				$dok = True
-				$rest = StringMid($p, StringLen($w) + 2)
+	If IsObj($sh) Then
+		; laeuft als Adlib evtl. mitten in einer Aufgabe, die $gComFehler gerade auswertet
+		Local $comVorher = $gComFehler
+		$gComFehler = ""
+		For $f In $sh.Windows()
+			Local $h = String(Int($f.HWND)), $p = $f.Document.Folder.Self.Path
+			If $gComFehler <> "" Or $h = "0" Then
+				$gComFehler = ""
+				ContinueLoop
+			EndIf
+			If _WinAPI_GetClassName(HWnd(Int($h))) <> "CabinetWClass" Then ContinueLoop
+			Local $rest = DokRest($p, $wurzeln)
+			If $jetzt.Exists($h) Then
+				$jetzt.Item($h) = $jetzt.Item($h) And $rest <> ""
+			Else
+				$jetzt.Item($h) = ($rest <> "")
+				$ordner.Item($h) = $rest
+				$art.Item($h) = "Explorer"
 			EndIf
 		Next
-		If $jetzt.Exists($h) Then
-			$jetzt.Item($h) = $jetzt.Item($h) And $dok
-		Else
-			$jetzt.Item($h) = $dok
-			$ordner.Item($h) = $rest
-		EndIf
+		$gComFehler = $comVorher
+	EndIf
+	Local $fc = WinList("[REGEXPCLASS:^FreeCommander]")
+	For $i = 1 To $fc[0][0]
+		If Not BitAND(WinGetState($fc[$i][1]), 2) Then ContinueLoop
+		Local $hf = String(Int($fc[$i][1])), $rf = DokRest(FremdPfad($fc[$i][1], "FC"), $wurzeln)
+		$jetzt.Item($hf) = ($rf <> "")
+		$ordner.Item($hf) = $rf
+		$art.Item($hf) = "FC"
 	Next
-	$gComFehler = $comVorher
 	For $h In $gDokFenster.Keys()
 		If Not $jetzt.Exists($h) Then
 			$gDokFenster.Remove($h)
@@ -6949,7 +6957,8 @@ Func DokFensterZu()
 			$gDokFenster.Remove($h)
 		EndIf
 	Next
-	Local $vorn = String(Int(_WinAPI_GetForegroundWindow()))
+	Local $hVorn = _WinAPI_GetForegroundWindow(), $vorn = String(Int($hVorn))
+	Local $pidVorn = WinGetProcess($hVorn), $aktiv = (LeerlaufMs() < 300000)
 	For $h In $jetzt.Keys()
 		If Not $jetzt.Item($h) Then ContinueLoop
 		If Not $gDokFenster.Exists($h) Then
@@ -6957,13 +6966,47 @@ Func DokFensterZu()
 			ContinueLoop
 		EndIf
 		If TimerDiff($gDokFenster.Item($h)) < $min * 60000 Then ContinueLoop
-		If $h = $vorn And LeerlaufMs() < 300000 Then ContinueLoop
+		Local $hw = HWnd(Int($h))
+		If $art.Item($h) = "FC" Then
+			Local $pid = WinGetProcess($hw)
+			If $aktiv And $pid = $pidVorn Then ContinueLoop
+			If FCBeschaeftigt($hw, $pid) Then ContinueLoop
+		ElseIf $aktiv And $h = $vorn Then
+			ContinueLoop
+		EndIf
 		; nur die Nummer des Patientenordners ins Protokoll (Ordner ohne Pat_id tragen den Namen)
 		Local $nr = StringRegExpReplace($ordner.Item($h), "^(\d+)(?:\\.*)?$|^.*$", "$1")
-		Protokoll("Explorer-Fenster " & $h & " mit Patientenordner " & (($nr = "") ? "(ohne Nummer)" : $nr) & " nach " & $min & " min geschlossen")
-		_WinAPI_PostMessage(HWnd(Int($h)), 0x10, 0, 0) ; WM_CLOSE
+		Protokoll((($art.Item($h) = "FC") ? "FreeCommander" : "Explorer-Fenster") & " " & $h & " mit Patientenordner " & _
+				(($nr = "") ? "(ohne Nummer)" : $nr) & " nach " & $min & " min geschlossen")
+		_WinAPI_PostMessage($hw, 0x10, 0, 0) ; WM_CLOSE
 		$gDokFenster.Remove($h)
 	Next
+EndFunc
+
+; 9.12.26: Teil von $p hinter einer der Wurzeln (Dok, DokUNC), "" wenn $p nicht in einem Ordner darunter liegt
+Func DokRest($p, ByRef $wurzeln)
+	If $p = "" Then Return ""
+	$p = StringRegExpReplace($p, "\\+$", "")
+	For $w In $wurzeln
+		If StringLeft($p, StringLen($w) + 1) = $w & "\" And StringLen($p) > StringLen($w) + 1 Then Return StringMid($p, StringLen($w) + 2)
+	Next
+	Return ""
+EndFunc
+
+; 9.12.26: der FreeCommander $h (Prozess $pid) hat ausser dem Hauptfenster ein sichtbares Fenster offen (Kopieren,
+; Meldung, Einstellungen, Betrachter; das unsichtbare TApplication zaehlt nicht) oder sein Hauptfenster ist gesperrt:
+; dann nicht schliessen (wie SchliessVersuch in FCAufruf\FensterZu.bas, aber ohne Meldungen wegzuklicken)
+Func FCBeschaeftigt($h, $pid)
+	If Not BitAND(WinGetState($h), 4) Then Return True
+	Local $l = WinList()
+	For $i = 1 To $l[0][0]
+		If $l[$i][1] = $h Or WinGetProcess($l[$i][1]) <> $pid Then ContinueLoop
+		If Not BitAND(WinGetState($l[$i][1]), 2) Then ContinueLoop
+		Local $kl = _WinAPI_GetClassName($l[$i][1])
+		If StringLeft($kl, 13) = "FreeCommander" Or $kl = "TApplication" Then ContinueLoop
+		Return True
+	Next
+	Return False
 EndFunc
 
 ; 9.12.26: Millisekunden seit der letzten Eingabe mit Maus oder Tastatur
