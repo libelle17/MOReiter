@@ -12028,8 +12028,12 @@ Func BriefversandAblauf($pid, $probe)
 	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "60")))
 	If Not $hBV Then
 		BVFoto("keinbriefversand")
-		If MODBFehlerSchliessen("statt Briefversand") Then Return BVFehler(20, "Briefversand ging nicht auf: MO meldet " & _
-				"Datenbank Fehler (Verbindung verloren); Brief steht schon in der Kartei")
+		; 9.12.26: MO danach beenden, damit MOBereit vor dem naechsten Brief neu startet und anmeldet
+		If MODBFehlerSchliessen("statt Briefversand") Then
+			MOBeenden()
+			Return BVFehler(20, "Briefversand ging nicht auf: MO meldet Datenbank Fehler (Verbindung verloren), MO " & _
+					"beendet; Brief steht schon in der Kartei")
+		EndIf
 		Return BVFehler(20, "Briefversand ging nicht auf")
 	EndIf
 	Sleep(Int(Einst("Briefversand", "FensterRuhe", "1500")))
@@ -12485,9 +12489,9 @@ Func MOBereit()
 		MOStartLog("MO hat die Datenbankverbindung verloren, starte MO neu")
 		MOBeenden()
 	EndIf
-	; vorbeugend: laeuft MO laenger als [MOStart] NeustartStunden= (6, 0 = nie), neu starten, bevor die Verbindung
-	; im Leerlauf verloren geht und die Meldung erst mitten im Ablauf kommt
-	Local $std = Int(Einst("MOStart", "NeustartStunden", "6")), $alter = MOLaufzeitStunden()
+	; vorbeugend: laeuft MO laenger als [MOStart] NeustartStunden= (Vorgabe 0 = nie), neu starten, bevor die
+	; Verbindung im Leerlauf verloren geht und die Meldung erst mitten im Ablauf kommt
+	Local $std = Int(Einst("MOStart", "NeustartStunden", "0")), $alter = ($std > 0) ? MOLaufzeitStunden() : -1
 	If $std > 0 And $alter >= $std Then
 		MOStartLog("MO laeuft seit " & $alter & " h (NeustartStunden=" & $std & "), starte MO neu")
 		MOBeenden()
