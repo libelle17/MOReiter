@@ -12028,6 +12028,8 @@ Func BriefversandAblauf($pid, $probe)
 	Local $hBV = WinWait($BriefTitel, "", Int(Einst("Briefversand", "FensterWarten", "60")))
 	If Not $hBV Then
 		BVFoto("keinbriefversand")
+		If MODBFehlerSchliessen("statt Briefversand") Then Return BVFehler(20, "Briefversand ging nicht auf: MO meldet " & _
+				"Datenbank Fehler (Verbindung verloren); Brief steht schon in der Kartei")
 		Return BVFehler(20, "Briefversand ging nicht auf")
 	EndIf
 	Sleep(Int(Einst("Briefversand", "FensterRuhe", "1500")))
@@ -12476,6 +12478,20 @@ EndFunc
 ; "MOReiter.exe Kennwort" hinterlegte Kennwort, dann Enter. Exitcode 1, wenn MO danach nicht bereit ist.
 Func MOBereit()
 	Local $hMO = WinGetHandle($MOFenster), $hAnm, $hFeld
+	; 9.12.26: nach langem Leerlauf verliert MO die Datenbankverbindung ("Datenbank Fehler ... Server has gone away");
+	; dann Meldung bestaetigen und MO neu starten
+	If MODBFehlerSchliessen("vor dem Start") Then
+		MOStartLog("MO hat die Datenbankverbindung verloren, starte MO neu")
+		MOBeenden()
+	EndIf
+	; vorbeugend: laeuft MO laenger als [MOStart] NeustartStunden= (6, 0 = nie), neu starten, bevor die Verbindung
+	; im Leerlauf verloren geht und die Meldung erst mitten im Ablauf kommt
+	Local $std = Int(Einst("MOStart", "NeustartStunden", "6")), $alter = MOLaufzeitStunden()
+	If $std > 0 And $alter >= $std Then
+		MOStartLog("MO laeuft seit " & $alter & " h (NeustartStunden=" & $std & "), starte MO neu")
+		MOBeenden()
+	EndIf
+	$hMO = WinGetHandle($MOFenster)
 	If Not @error And ProcessExists("medoff.exe") Then
 		Local $t = TimerInit(), $max = Int(Einst("MOStart", "HaengtSek", "90")) * 1000
 		While TimerDiff($t) < $max
@@ -12579,6 +12595,37 @@ Func FensterAntwortet($h)
 	Local $r = DllCall("user32.dll", "lresult", "SendMessageTimeoutW", "hwnd", $h, "uint", 0, "wparam", 0, "lparam", 0, _
 			"uint", 2, "uint", 5000, "ulong_ptr*", 0) ; WM_NULL, SMTO_ABORTIFHUNG
 	Return Not @error And $r[0] <> 0
+EndFunc
+
+; 9.12.26: sichtbare Meldung "Datenbank Fehler" von medoff.exe ([MOStart] DBFehlerTitel=) mit OK schliessen und
+; protokollieren (mit dem Fehlertext); True, wenn eine da war
+Func MODBFehlerSchliessen($wo)
+	Local $titel = Einst("MOStart", "DBFehlerTitel", "Datenbank Fehler"), $l = WinList("[CLASS:#32770]"), $gefunden = False
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If $l[$i][0] <> $titel Or Not BitAND(WinGetState($h), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		$gefunden = True
+		MOStartLog("Meldung '" & $titel & "' " & $wo & ": " & StringLeft(StringStripWS(StringRegExpReplace(ControlGetText($h, "", _
+				"[CLASS:Static; INSTANCE:2]") & " " & ControlGetText($h, "", "[CLASS:Static; INSTANCE:1]"), "\s+", " "), 3), 200))
+		ControlClick($h, "", "[CLASS:Button; INSTANCE:1]")
+		If Not WinWaitClose($h, "", 3) Then WinClose($h)
+	Next
+	Return $gefunden
+EndFunc
+
+; 9.12.26: wie viele volle Stunden medoff.exe schon laeuft (-1 = laeuft nicht oder unbekannt)
+Func MOLaufzeitStunden()
+	Local $wmi = ObjGet("winmgmts:\\.\root\cimv2")
+	If Not IsObj($wmi) Then Return -1
+	Local $erg = -1, $c = $wmi.ExecQuery("SELECT CreationDate FROM Win32_Process WHERE Name='medoff.exe'")
+	For $o In $c
+		Local $d = $o.CreationDate
+		Local $h = _DateDiff("h", StringMid($d, 1, 4) & "/" & StringMid($d, 5, 2) & "/" & StringMid($d, 7, 2) & " " & _
+				StringMid($d, 9, 2) & ":" & StringMid($d, 11, 2) & ":" & StringMid($d, 13, 2), _NowCalc())
+		If $h > $erg Then $erg = $h
+	Next
+	Return $erg
 EndFunc
 
 Func MOBeenden()
