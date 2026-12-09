@@ -12316,7 +12316,8 @@ Func BVKaestchenAn($h)
 			If $b - $r > 40 Or ($r < 130 And $g < 130 And $b < 130) Then $blau += 1
 		Next
 	Next
-	If Einst("Briefversand", "KaestchenProtokoll", "1") = "1" Then
+	; 9.12.26: Bildpunkte der Kaestchen nur noch auf Wunsch protokollieren ([Briefversand] KaestchenProtokoll=1)
+	If Einst("Briefversand", "KaestchenProtokoll", "0") = "1" Then
 		Local $s = ""
 		For $dx = 0 To 14 Step 2
 			$s &= Hex(PixelGetColor($p[0] + $dx, $p[1] + Int($p[3] / 2)), 6) & " "
