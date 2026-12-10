@@ -12349,7 +12349,7 @@ EndFunc
 
 ; 10.12.26: Fehlersuche: "MOReiter.exe KarteiTastenTest <pid> <Buchstaben> [Datei]": Patient oeffnen, Kartei, in der
 ; Karteikarte die Buchstaben tippen, nach 1,5 s Bildschirmfoto (<Datei>_1.png) und Klasse/Titel/Steuerelemente des vorderen
-; Fensters (<Datei>.txt), dann Esc (zweimal) und noch ein Foto (<Datei>_2.png); nichts speichern
+; Fensters (<Datei>.txt), dann Esc (ein zweites nur, wenn nicht das Hauptfenster vorn ist) und noch ein Foto (<Datei>_2.png); nichts speichern
 Func KarteiTastenTest($pid, $tasten, $datei)
 	Local $hMO = WinGetHandle($MOFenster)
 	If @error Or $pid <= 0 Then Return 1
