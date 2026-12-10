@@ -565,6 +565,11 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
 [Briefversand]     EmpfaengerX, EmpfaengerY; Betreff, Empfaenger, Vorschau = Control in AutoIt-
                    Schreibweise, falls die automatische Suche danebenliegt; HinweisTitel=Geburtstag !!!
                    (mehrere mit |): solche Hinweise von MO schließt der Briefversand mit OK, HinweisWarten=2000 ms
+                   ePA-Prüfung nach dem Hochladen: ePAPruefen=15 s auf den schwarzen Pfeil warten, sonst
+                   Anwenderansicht ePA lesen (ePAListeWarten=20000 ms); Meldung nach ePAMeldungen=Muster=Kurztext|...
+                   (z.B. "nicht aktiv", "keine Berechtigung", "Versichertennummer") → Karteieintrag über
+                   InfoTasten=ti im Fenster InfoTitel=Info, F2; eArztbrief von heute in der Liste = hochgeladen;
+                   sonst neuer Versuch, insgesamt ePAVersuche=2
                    nach dem Öffnen des Patienten
 [Editor]           Warten=350   ms nach Ctrl+S, bis ein noch offener Editor geschlossen wird
 [Metformin]        Filter=3     Nummer des Filters Medplan (wie Strg+Alt+3); Warten=1000 ms nach dem

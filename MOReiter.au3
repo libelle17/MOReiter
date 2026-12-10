@@ -450,6 +450,13 @@ ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Briefversand" Then
 	Exit BriefversandAuto()
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "MOBereit" Then
 	Exit MOBereit() ? 0 : 1
+; 10.12.26: Fehlersuche: Patient oeffnen, Anwenderansicht ePA, Bildschirmfoto und Texte der Steuerelemente ablegen
+ElseIf $CmdLine[0] > 2 And $CmdLine[1] = "KarteiTastenTest" Then
+	Exit KarteiTastenTest(Int($CmdLine[2]), $CmdLine[3], ($CmdLine[0] > 3) ? $CmdLine[4] : @TempDir & "\kartei_tasten")
+ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePATest" Then
+	Exit EPATestAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : "")
+ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAAnsicht" Then
+	Exit EPAAnsichtAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : @TempDir & "\epa_ansicht")
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Kennwort" Then
 	Exit KennwortHinterlegen() ? 0 : 1
 ElseIf $CmdLine[0] > 0 And StringLeft($CmdLine[1], 9) = "moreiter:" Then
@@ -12312,20 +12319,327 @@ Func BriefversandAblauf($pid, $probe)
 	Return 0
 EndFunc
 
+; 10.12.26: "MOReiter.exe ePAAnsicht <pid> [Datei ohne Endung]": Patient oeffnen, Anwenderansicht ePA waehlen und nach
+; [Briefversand] ePAAnsichtWarten= (5000 ms) ein Bildschirmfoto von MO (<Datei>.png) und die Klassen und Texte aller
+; Steuerelemente (<Datei>.txt) ablegen; zur Fehlersuche beim Hochladen. Exitcode 0 oder 1
+Func EPAAnsichtAufruf($pid, $datei)
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Or $pid <= 0 Then Return 1
+	If Not MetVorn($hMO) Then Return 1
+	If MOPatientOeffnen($hMO, $pid) <> "" Then Return 1
+	If Not BVPatientWarten($hMO, $pid, 15000) Then Return 1
+	MOHinweiseSchliessen("bei Pat. " & $pid, 2000)
+	If Not Reiter("ePA") Then Return 1
+	Sleep(Int(Einst("Briefversand", "ePAAnsichtWarten", "5000")))
+	_ScreenCapture_CaptureWnd($datei & ".png", $hMO)
+	Local $f = FileOpen($datei & ".txt", 2 + 128)
+	Local $l = _WinAPI_EnumChildWindows($hMO, False)
+	If IsArray($l) Then
+		For $i = 1 To $l[0][0]
+			If Not BitAND(WinGetState($l[$i][0]), 2) Then ContinueLoop
+			Local $t = StringStripWS(ControlGetText($hMO, "", $l[$i][0]), 7)
+			FileWriteLine($f, $l[$i][1] & @TAB & $t)
+		Next
+	EndIf
+	FileWriteLine($f, "--- WinGetText:")
+	FileWriteLine($f, WinGetText($hMO))
+	FileClose($f)
+	Return 0
+EndFunc
+
+; 10.12.26: Fehlersuche: "MOReiter.exe KarteiTastenTest <pid> <Buchstaben> [Datei]": Patient oeffnen, Kartei, in der
+; Karteikarte die Buchstaben tippen, nach 1,5 s Bildschirmfoto (<Datei>_1.png) und Klasse/Titel/Steuerelemente des vorderen
+; Fensters (<Datei>.txt), dann Esc (zweimal) und noch ein Foto (<Datei>_2.png); nichts speichern
+Func KarteiTastenTest($pid, $tasten, $datei)
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Or $pid <= 0 Then Return 1
+	If BVPatientKartei($hMO, $pid) <> "" Then Return 1
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return 1
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	For $c In StringSplit(StringUpper($tasten), "", 2)
+		If Not StringRegExp($c, "^[A-Z0-9]$") Then ContinueLoop
+		TasteEinspeisen(Asc($c), False)
+		Sleep(150)
+	Next
+	Sleep(1500)
+	Local $v = _WinAPI_GetForegroundWindow()
+	_ScreenCapture_Capture($datei & "_1.png")
+	Local $f = FileOpen($datei & ".txt", 2 + 128)
+	FileWriteLine($f, "vorn: " & _WinAPI_GetClassName($v) & " | " & WinGetTitle($v) & " | MO vorn: " & ($v = $hMO))
+	FileWriteLine($f, "Fokus: " & ControlGetFocus($v))
+	Local $l = _WinAPI_EnumChildWindows($v, False)
+	If IsArray($l) Then
+		For $i = 1 To $l[0][0]
+			If BitAND(WinGetState($l[$i][0]), 2) Then FileWriteLine($f, $l[$i][1] & @TAB & StringLeft(StringStripWS(ControlGetText($v, "", $l[$i][0]), 7), 80))
+		Next
+	EndIf
+	FileClose($f)
+	TasteEinspeisen(0x1B, False)
+	Sleep(500)
+	TasteEinspeisen(0x1B, False)
+	Sleep(1000)
+	_ScreenCapture_Capture($datei & "_2.png")
+	Return 0
+EndFunc
+
 ; wie Strg+Alt+H: die (noch markierte) Briefzeile in die ePA hochladen; Ergebnis nach $gBVErgebnis("ePA")
+; 10.12.26: das Ergebnis wird geprueft: [Briefversand] ePAPruefen= (15 s) warten, ob der Pfeil schwarz wird; sonst die
+; Anwenderansicht ePA lesen (BVePALesen): meldet MO dort, dass kein Zugriff besteht ([Briefversand] ePAMeldungen=), wird
+; ein Karteieintrag "info" angelegt (BVInfoEintrag), steht der eArztbrief von heute in der Liste, gilt er als
+; hochgeladen, sonst Briefzeile neu suchen und noch einmal hochladen (insgesamt [Briefversand] ePAVersuche=2)
 Func BVePA($hMO, $pid)
 	If Einst("Briefversand", "ePA", "1") <> "1" Then Return
-	If MetVorn($hMO) And MOOffenePatId($hMO) = $pid Then
-		Local $zurueck = BVBriefzeileWaehlen($hMO, $pid)
-		If $zurueck <> "" Then
-			$gBVErgebnis.Item("ePA") = "nicht hochgeladen: " & $zurueck
+	If Not (MetVorn($hMO) And MOOffenePatId($hMO) = $pid) Then
+		$gBVErgebnis.Item("ePA") = "nicht versucht (Zentrale nicht vorn oder anderer Patient)"
+		Return
+	EndIf
+	Local $versuche = Int(Einst("Briefversand", "ePAVersuche", "2")), $grund = "", $datum = BVBriefDatum($pid)
+	For $v = 1 To $versuche
+		; Briefzeile: beim ersten Mal von der Markierung nach dem Versand aus, danach vom Ende der Kartei
+		Local $zurueck = ($v = 1) ? BVBriefzeileWaehlen($hMO, $pid) : BVBriefzeileNeu($hMO, $pid)
+		If $zurueck = "" Then
+			$gMeldung = ""
+			Local $ok = Hochladen()
+			If BVPfeilSchwarzWarten($hMO, Int(Einst("Briefversand", "ePAPruefen", "15")) * 1000) Then
+				$gBVErgebnis.Item("ePA") = "hochgeladen" & (($v > 1) ? " (" & $v & ". Versuch)" : "")
+				Return
+			EndIf
+			$grund = $ok ? "Pfeil nach " & Einst("Briefversand", "ePAPruefen", "15") & " s nicht schwarz" : $gMeldung
+		Else
+			$grund = $zurueck
+		EndIf
+		BriefLog("Auto: ePA-Versuch " & $v & " ohne Erfolg: " & $grund & "; pruefe die Anwenderansicht ePA")
+		; Anwenderansicht ePA lesen, danach zurueck in die Kartei
+		Local $text = BVePALesen($hMO)
+		Local $fehlerLesen = @error
+		If Not Reiter("Kartei") Then
+			$gBVErgebnis.Item("ePA") = "nicht hochgeladen: " & $grund & "; Anwenderansicht Kartei danach nicht gewaehlt"
 			Return
 		EndIf
-		$gMeldung = ""
-		$gBVErgebnis.Item("ePA") = Hochladen() ? "hochgeladen" : "nicht hochgeladen: " & $gMeldung
-	Else
-		$gBVErgebnis.Item("ePA") = "nicht versucht (Zentrale nicht vorn oder anderer Patient)"
+		Sleep(Int(Einst("Briefversand", "KarteiWarten", "1500")))
+		If $fehlerLesen Then
+			BriefLog("Auto: ePA-Ansicht nicht lesbar: " & $text)
+		Else
+			BriefLog("Auto: ePA-Ansicht: " & StringLeft($text, 200))
+			Local $kurz = BVePAMeldung($text)
+			If $kurz <> "" Then
+				Local $info = $kurz & ": Arztbrief vom " & $datum & " nicht hochgeladen"
+				Local $f = BVInfoEintrag($hMO, $pid, $info)
+				$gBVErgebnis.Item("ePA") = "nicht hochgeladen: " & $kurz & (($f = "") ? " (Karteieintrag info angelegt)" : " (Karteieintrag info fehlgeschlagen: " & $f & ")")
+				Return
+			EndIf
+			If BVePABriefDa($text) Then
+				$gBVErgebnis.Item("ePA") = "hochgeladen (eArztbrief von heute steht in der ePA-Liste)"
+				Return
+			EndIf
+		EndIf
+	Next
+	$gBVErgebnis.Item("ePA") = "nicht hochgeladen nach " & $versuche & " Versuchen: " & $grund
+EndFunc
+
+; 10.12.26: Pruefaufruf "MOReiter.exe ePATest <pid> [info]": Patient und Kartei oeffnen, Anwenderansicht ePA lesen
+; (BVePALesen), Meldung und Kurztext nach %TEMP%\epa_test.txt; mit "info" danach den Karteieintrag info anlegen, wenn
+; eine Meldung erkannt wurde (nur am Testpatienten). Exitcode 0 oder 1
+Func EPATestAufruf($pid, $mit)
+	Local $hMO = WinGetHandle($MOFenster), $aus = @TempDir & "\epa_test.txt"
+	If @error Or $pid <= 0 Then Return 1
+	FileDelete($aus)
+	Local $f = BVPatientKartei($hMO, $pid)
+	If $f <> "" Then
+		FileWriteLine($aus, "Kartei: " & $f)
+		Return 1
 	EndIf
+	; Bezug fuer die Pruefung des neuen Eintrags: juengster ltag-Eintrag jetzt
+	Local $cn = DBVerbinden("medoff")
+	If Not @error Then
+		Local $rs = $cn.Execute("SELECT COALESCE(MAX(FSurogat),0) FROM ltag WHERE FPatnr=" & Int($pid))
+		If IsObj($rs) Then
+			If Not $rs.EOF Then $gBVErgebnis.Item("Ltag") = $rs.Fields(0).Value
+			$rs.Close
+		EndIf
+		$cn.Close
+	EndIf
+	Local $text = BVePALesen($hMO), $err = @error
+	Reiter("Kartei")
+	Sleep(1500)
+	FileWriteLine($aus, ($err ? "Fehler: " : "Text: ") & $text)
+	Local $kurz = $err ? "" : BVePAMeldung($text)
+	FileWriteLine($aus, "Meldung: " & $kurz & " | Brief da: " & ($err ? False : BVePABriefDa($text)))
+	If $mit = "info" And $kurz <> "" Then FileWriteLine($aus, "Info: " & BVInfoEintrag($hMO, $pid, $kurz & ": Arztbrief vom " & BVBriefDatum($pid) & " nicht hochgeladen (Test)"))
+	Return 0
+EndFunc
+
+; 10.12.26: Datum des Briefs "TT.MM.JJ" aus dem Titel des offenen Brieffensters (Word/LibreOffice), sonst heute
+Func BVBriefDatum($pid)
+	Local $h = BriefWordFenster($pid)
+	If $h Then
+		Local $m = StringRegExp(WinGetTitle($h), "Arztbrief vom (\d{1,2}\.\d{1,2}\.\d{2})", 1)
+		If Not @error Then Return $m[0]
+	EndIf
+	Return @MDAY & "." & @MON & "." & StringRight(@YEAR, 2)
+EndFunc
+
+; 10.12.26: Briefzeile vom Ende der Kartei aus markieren (Strg+Ende = leere Eingabezeile, dann 1 + Zahl der juengeren
+; Eintraege hoch, s. BVBriefzeileWaehlen); "" oder der Grund
+Func BVBriefzeileNeu($hMO, $pid)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $k = BVLtagDanach($pid, $gBVErgebnis.Item("Ltag"))
+	If @error Then Return "medoff nicht lesbar"
+	If $k > 5 Then Return $k & " Eintraege nach dem Brief, Briefzeile nicht gesucht"
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return "Karteikarte hat keinen Fokus"
+	TasteEinspeisen(0x23, False, True) ; Strg+Ende
+	Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+	For $i = 0 To $k
+		If MOOffenePatId($hMO) <> $pid Then Return "nicht mehr Pat. " & $pid & " offen"
+		TasteEinspeisen(0x26, False)
+		Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+	Next
+	Local $x, $y
+	Local $f = HochladenStelle($hGrid, $x, $y)
+	If $f <> "" Then Return "in der Briefzeile (Ende, " & ($k + 1) & " hoch): " & $f
+	Return ""
+EndFunc
+
+; 10.12.26: bis $ms warten, bis der Pfeil der markierten Zeile schwarz ist (Eintrag in der ePA)
+Func BVPfeilSchwarzWarten($hMO, $ms)
+	Local $hGrid = KarteiListe($hMO), $t = TimerInit(), $x, $y
+	If Not $hGrid Then Return False
+	Do
+		If HochladenStelle($hGrid, $x, $y) = "Schon in der ePA (Pfeil ist schwarz)" Then Return True
+		Sleep(1000)
+	Until TimerDiff($t) >= $ms
+	Return False
+EndFunc
+
+; 10.12.26: Anwenderansicht ePA waehlen und den oberen Teil der Dokumentliste (Tfrm_epa_main, TmoStringGrid) mit der
+; Texterkennung lesen; wiederholt bis [Briefversand] ePAListeWarten= (20000 ms), solange MO noch laedt ("kein Patient
+; aktiv" kommt auch waehrend des Ladens). Rueckgabe der Text (Woerter mit Leerzeichen), bei Fehler @error und der Grund
+Func BVePALesen($hMO)
+	If Not Reiter("ePA") Then Return SetError(1, 0, "Anwenderansicht ePA nicht gewaehlt")
+	Local $fehler = OcrBereit()
+	If $fehler <> "" Then Return SetError(1, 0, "Texterkennung: " & $fehler)
+	Local $bild = @TempDir & "\MOReiter-ePAListe.png", $t = TimerInit(), $text = ""
+	Local $max = Int(Einst("Briefversand", "ePAListeWarten", "20000"))
+	Sleep(2000)
+	Do
+		Local $hGrid = BVePAGrid($hMO)
+		If $hGrid Then
+			Local $g = WinGetPos($hGrid)
+			If Not @error Then
+				_ScreenCapture_Capture($bild, $g[0], $g[1], $g[0] + $g[2] - 1, $g[1] + (($g[3] < 160) ? $g[3] : 160) - 1, False)
+				Local $roh = OcrLesen($bild)
+				If Not @error Then
+					$text = ""
+					For $z In StringSplit(StringStripCR($roh), @LF, 2)
+						Local $teile = StringSplit($z, ";", 2)
+						If UBound($teile) >= 4 Then $text &= " " & $teile[3]
+					Next
+					$text = StringStripWS($text, 7)
+					; fertig, wenn eine Meldung (ausser "kein Patient aktiv") oder die Spaltenkoepfe mit Eintraegen da sind
+					If BVePAMeldung($text) <> "" And Not StringInStr($text, "kein Patient aktiv") Then ExitLoop
+					If BVePABriefDa($text) Then ExitLoop
+				EndIf
+			EndIf
+		EndIf
+		Sleep(2000)
+	Until TimerDiff($t) >= $max
+	OcrBeenden()
+	FileDelete($bild)
+	If $text = "" Then Return SetError(1, 0, "nichts erkannt")
+	Return $text
+EndFunc
+
+; 10.12.26: die Dokumentliste der Anwenderansicht ePA (erstes sichtbares TmoStringGrid in Tfrm_epa_main) oder 0
+Func BVePAGrid($hMO)
+	Local $l = _WinAPI_EnumChildWindows($hMO, False), $epa = 0
+	If Not IsArray($l) Then Return 0
+	For $i = 1 To $l[0][0]
+		If $l[$i][1] = "Tfrm_epa_main" And BitAND(WinGetState($l[$i][0]), 2) Then $epa = $l[$i][0]
+	Next
+	If Not $epa Then Return 0
+	Local $u = _WinAPI_EnumChildWindows($epa, False)
+	If Not IsArray($u) Then Return 0
+	For $i = 1 To $u[0][0]
+		If $u[$i][1] = "TmoStringGrid" And BitAND(WinGetState($u[$i][0]), 2) Then Return $u[$i][0]
+	Next
+	Return 0
+EndFunc
+
+; 10.12.26: Kurztext zur Meldung von MO in der ePA-Ansicht nach [Briefversand] ePAMeldungen= ("Muster=Kurztext|...",
+; Muster als Teil des erkannten Texts, gross/klein egal), "" wenn keine passt
+Func BVePAMeldung($text)
+	Local $liste = StringSplit(Einst("Briefversand", "ePAMeldungen", "nicht aktiv=ePA nicht aktiv|keine Berechtigung=kein Zugriff auf ePA|" & _
+			"Versichertennummer=keine eGK-Vers'nr|kein Patient aktiv=kein Patient aktiv"), "|")
+	For $i = 1 To $liste[0]
+		Local $p = StringInStr($liste[$i], "=")
+		If $p < 2 Then ContinueLoop
+		If StringInStr($text, StringStripWS(StringLeft($liste[$i], $p - 1), 3)) Then Return StringStripWS(StringMid($liste[$i], $p + 1), 3)
+	Next
+	Return ""
+EndFunc
+
+; 10.12.26: steht ein eArztbrief mit dem heutigen ePA-Datum in der erkannten Liste?
+Func BVePABriefDa($text)
+	Return StringInStr($text, "eArztbrief") > 0 And StringInStr($text, @MDAY & "." & @MON & "." & @YEAR) > 0
+EndFunc
+
+; 10.12.26: Karteieintrag "info" mit $text: in der Karteikarte [Briefversand] InfoTasten= (t, i) tippen, im Fenster
+; "Info - ..." ([Briefversand] InfoTitel=) den Text einfuegen (ueber die Zwischenablage, danach wiederhergestellt) und mit
+; F2 speichern und schliessen; geprueft wird in medoff, dass danach ein Eintrag mehr nach dem Brief steht. "" oder der Fehler
+Func BVInfoEintrag($hMO, $pid, $text)
+	If Not MetVorn($hMO) Or MOOffenePatId($hMO) <> $pid Then Return "MO nicht vorn oder anderer Patient"
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $vor = BVLtagDanach($pid, $gBVErgebnis.Item("Ltag"))
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return "Karteikarte hat keinen Fokus"
+	For $c In StringSplit(StringUpper(Einst("Briefversand", "InfoTasten", "ti")), "", 2)
+		If Not StringRegExp($c, "^[A-Z0-9]$") Then ContinueLoop
+		TasteEinspeisen(Asc($c), False)
+		Sleep(150)
+	Next
+	Local $hEd = BriefEditorWarten($hMO, 0, 10000)
+	If Not $hEd Then Return "Fenster Info ging nicht auf"
+	Local $titel = Einst("Briefversand", "InfoTitel", "Info")
+	If StringLeft(WinGetTitle($hEd), StringLen($titel)) <> $titel Then Return "statt Info ging ein anderes Fenster auf (" & _WinAPI_GetClassName($hEd) & ")"
+	If Not MetVorn($hEd) Then Return "Fenster Info laesst sich nicht aktivieren"
+	Local $hText = ControlGetHandle($hEd, "", "[CLASS:TWPRichText; INSTANCE:1]")
+	If Not @error Then ControlFocus($hEd, "", $hText)
+	Local $alt = ClipGet()
+	ClipPut($text)
+	Sleep(100)
+	TasteEinspeisen(0x56, False, True) ; Strg+V
+	Sleep(500)
+	TasteEinspeisen(0x71, False) ; F2: speichern und schliessen
+	; MO versteckt das Fenster beim Schliessen nur (es bleibt bestehen): auf "nicht mehr sichtbar" warten
+	Local $tz = TimerInit(), $zu = False
+	While TimerDiff($tz) < 10000
+		If Not WinExists($hEd) Or Not BitAND(WinGetState($hEd), 2) Then
+			$zu = True
+			ExitLoop
+		EndIf
+		Sleep(200)
+	WEnd
+	ClipPut($alt)
+	If Not $zu Then
+		BVFoto("info")
+		Return "Fenster Info nach F2 noch offen (Bildschirmfoto im Protokollordner)"
+	EndIf
+	Local $t = TimerInit(), $nach = $vor
+	While TimerDiff($t) < 5000
+		$nach = BVLtagDanach($pid, $gBVErgebnis.Item("Ltag"))
+		If $nach > $vor Then ExitLoop
+		Sleep(500)
+	WEnd
+	If $nach <= $vor Then Return "nach F2 kein neuer Eintrag in medoff"
+	BriefLog("Auto: Karteieintrag info angelegt: " & $text)
+	Return ""
 EndFunc
 
 ; 8.12.26: vor dem Hochladen den Cursor wieder auf die Briefzeile setzen: MO legt beim Versand Eintraege an (z.B.
