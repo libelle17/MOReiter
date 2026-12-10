@@ -12447,6 +12447,8 @@ EndFunc
 ; Anwenderansicht ePA lesen (BVePALesen): meldet MO dort, dass kein Zugriff besteht ([Briefversand] ePAMeldungen=), wird
 ; ein Karteieintrag "info" angelegt (BVInfoEintrag), steht der eArztbrief von heute in der Liste, gilt er als
 ; hochgeladen, sonst Briefzeile neu suchen und noch einmal hochladen (insgesamt [Briefversand] ePAVersuche=2)
+; 11.12.26: nach jedem erfolglosen Versuch Bildschirmfoto und Lage der markierten Zeilen (BVFehlerBild); der erkannte Text
+; der ePA-Ansicht kommt nicht mehr ins Protokoll (Patientendaten), nur Meldung und ob der eArztbrief dasteht
 Func BVePA($hMO, $pid)
 	If Einst("Briefversand", "ePA", "1") <> "1" Then Return
 	If Not (MetVorn($hMO) And MOOffenePatId($hMO) = $pid) Then
@@ -12468,7 +12470,7 @@ Func BVePA($hMO, $pid)
 		Else
 			$grund = $zurueck
 		EndIf
-		BriefLog("Auto: ePA-Versuch " & $v & " ohne Erfolg: " & $grund & "; pruefe die Anwenderansicht ePA")
+		BriefLog("Auto: ePA-Versuch " & $v & " ohne Erfolg: " & $grund & "; " & BVFehlerBild($hMO, $pid, $v) & "; pruefe die Anwenderansicht ePA")
 		; Anwenderansicht ePA lesen, danach zurueck in die Kartei
 		Local $text = BVePALesen($hMO)
 		Local $fehlerLesen = @error
@@ -12480,8 +12482,10 @@ Func BVePA($hMO, $pid)
 		If $fehlerLesen Then
 			BriefLog("Auto: ePA-Ansicht nicht lesbar: " & $text)
 		Else
-			BriefLog("Auto: ePA-Ansicht: " & StringLeft($text, 200))
+			; 11.12.26: den erkannten Text nicht ins Protokoll (enthaelt Name und Geburtsdatum), nur das Ergebnis
 			Local $kurz = BVePAMeldung($text)
+			BriefLog("Auto: ePA-Ansicht gelesen (" & StringLen($text) & " Zeichen): Meldung " & (($kurz = "") ? "keine" : $kurz) & _
+					", eArztbrief von heute " & (BVePABriefDa($text) ? "da" : "nicht da"))
 			If $kurz <> "" Then
 				Local $info = $kurz & ": Arztbrief vom " & $datum & " nicht hochgeladen"
 				Local $f = BVInfoEintrag($hMO, $pid, $info)
@@ -12495,6 +12499,57 @@ Func BVePA($hMO, $pid)
 		EndIf
 	Next
 	$gBVErgebnis.Item("ePA") = "nicht hochgeladen nach " & $versuche & " Versuchen: " & $grund
+EndFunc
+
+; 11.12.26: zur Fehlersuche, wenn die Briefzeile nicht hochgeladen wurde: Bildschirmfoto von MO nach
+; %APPDATA%\MOReiter\ePAFehler\<pid>_<JJJJMMTT_hhmmss>_<Versuch>.png (enthaelt Patientendaten, bleibt auf dem Rechner;
+; Fotos aelter als [Briefversand] ePAFehlerTage= (30) werden dabei geloescht) und Lage der Karteikarte und der Zeilen in
+; Markierungsfarbe (BVMarkierteZeilen); Rueckgabe der Text fuers Protokoll (ohne Patientendaten)
+Func BVFehlerBild($hMO, $pid, $v)
+	Local $ordner = @AppDataDir & "\MOReiter\ePAFehler", $tage = Int(Einst("Briefversand", "ePAFehlerTage", "30"))
+	DirCreate($ordner)
+	Local $grenze = StringRegExpReplace(_DateAdd("D", -$tage, _NowCalc()), "\D", "")
+	Local $s = FileFindFirstFile($ordner & "\*.png")
+	If $s <> -1 Then
+		While 1
+			Local $f = FileFindNextFile($s)
+			If @error Then ExitLoop
+			If FileGetTime($ordner & "\" & $f, 0, 1) < $grenze Then FileDelete($ordner & "\" & $f)
+		WEnd
+		FileClose($s)
+	EndIf
+	Local $datei = $ordner & "\" & $pid & "_" & @YEAR & @MON & @MDAY & "_" & @HOUR & @MIN & @SEC & "_" & $v & ".png"
+	Local $foto = _ScreenCapture_CaptureWnd($datei, $hMO) ? "Foto " & $datei : "kein Foto"
+	Return $foto & "; MO " & (BitAND(WinGetState($hMO), 32) ? "maximiert" : "nicht maximiert") & ", vorn: " & _
+			_WinAPI_GetClassName(_WinAPI_GetForegroundWindow()) & "; " & BVMarkierteZeilen($hMO)
+EndFunc
+
+; 11.12.26: Lage der Karteikarte und der senkrechten Abschnitte in Markierungsfarbe ($KbMarkiertFarbe, Toleranz 6) an der
+; Stelle, an der HochladenStelle die markierte Zeile sucht (y relativ zur Karteikarte); mehr als ein Abschnitt heisst, dass
+; HochladenStelle die oberste, womoeglich falsche Zeile nimmt. Rueckgabe Text fuers Protokoll
+Func BVMarkierteZeilen($hMO)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $g = WinGetPos($hGrid)
+	If @error Then Return "Karteikarte nicht sichtbar"
+	Opt("PixelCoordMode", 1)
+	Local $x = $g[0] + 4, $y = $g[1] + $KbKopfHoehe, $ende = $g[1] + $g[3] - 3
+	Local $abschnitte = "", $n = 0, $von = -1, $bis = -2, $i = 0
+	While $y <= $ende And $i < 600
+		$i += 1
+		Local $p = PixelSearch($x, $y, $x, $ende, $KbMarkiertFarbe, 6)
+		If @error Then ExitLoop
+		If $p[1] <> $bis + 1 Then
+			If $von >= 0 Then $abschnitte &= " " & ($von - $g[1]) & "-" & ($bis - $g[1])
+			$von = $p[1]
+			$n += 1
+		EndIf
+		$bis = $p[1]
+		$y = $p[1] + 1
+	WEnd
+	If $von >= 0 Then $abschnitte &= " " & ($von - $g[1]) & "-" & ($bis - $g[1])
+	Return "Karteikarte " & $g[2] & "x" & $g[3] & " bei " & $g[0] & "," & $g[1] & ", " & $n & _
+			" Abschnitt(e) in Markierungsfarbe" & (($n > 0) ? " (y:" & $abschnitte & ")" : "")
 EndFunc
 
 ; 10.12.26: Pruefaufruf "MOReiter.exe ePATest <pid> [info]": Patient und Kartei oeffnen, Anwenderansicht ePA lesen
