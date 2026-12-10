@@ -12378,7 +12378,8 @@ Func KarteiTastenTest($pid, $tasten, $datei)
 	FileClose($f)
 	TasteEinspeisen(0x1B, False)
 	Sleep(500)
-	TasteEinspeisen(0x1B, False)
+	; Esc im Hauptfenster meldet MO ab: das zweite nur, wenn noch ein anderes Fenster vorn ist
+	If _WinAPI_GetForegroundWindow() <> $hMO Then TasteEinspeisen(0x1B, False)
 	Sleep(1000)
 	_ScreenCapture_Capture($datei & "_2.png")
 	Return 0
