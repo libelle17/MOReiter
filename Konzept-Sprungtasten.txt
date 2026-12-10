@@ -115,6 +115,8 @@ Direkttaste einmal nicht geht.
 - FreeCommander/Explorer (FremdPruefen, FremdTaste, FremdAufruf): Patient aus dem Ordner bzw. der markierten Datei in
   p:\, Alt+M/V, Alt+P/A/Ü/I/O/Z, Alt+Umsch+P/L/D/G/Y/E/S/Ü, Strg+Alt+D, Strg+Alt+J; Einblendung beim Halten von
   Strg+Alt. Der FreeCommander-Titel wird dafür auf [path] gestellt.
+- 10.12.26: im Windows-Explorer (nicht FreeCommander: Strg+M = Mehrfaches Umbenennen) in jedem Ordner Strg+M
+  Medical Office und Strg+P Laufzettel zum Patienten der markierten Datei ", PID <Pat_id>,".
 - Sprungmenü Strg+Alt+J in Medical Office, Tagesübersicht, FreeCommander, Explorer und über den Link
   "moreiter:Menue:Pat_id;Name;Vorname;Geb." aus Laufzettel und Laborliste. Explorer hat im Menü den Buchstaben X,
   weil D Dexcom ist; die "herunterladen"-Einträge und "Laufzettel neu" haben keinen eigenen Buchstaben.

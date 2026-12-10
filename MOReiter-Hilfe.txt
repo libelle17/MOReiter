@@ -265,6 +265,12 @@ TT.MM.JJJJ, ..." (so benennt MOReiter die Berichte); Alt+M bzw. Alt+V öffnet de
 Office (über Dateilese, Link oeffnemo:). Name und Geburtsdatum liest MOReiter zur Pat_id aus der Datenbank
 von Medical Office. Ohne erkannten Patienten und in Eingabefeldern (Umbenennen, Adresszeile) behalten die
 Alt-Tasten ihre gewohnte Bedeutung (Explorer: Alt+D Adresszeile, Alt+P Vorschau; FreeCommander: Menüs).
+Im Windows-Explorer (nicht im FreeCommander, dort ist Strg+M "Mehrfaches Umbenennen") in jedem Ordner:
+Strg+M öffnet den Patienten der markierten Datei mit ", PID <Pat_id>," im Namen (z.B. die Arztbriefe von
+Dateilese) in Medical Office, Strg+P öffnet seinen Patientenlaufzettel (bzw. erstellt ihn; der Befehl unter
+[Aufrufe] Strg+P). Ohne eine solche Datei gilt der Patient des Ordners wie bei Alt+M/Alt+P, sonst meldet
+MOReiter "Keine Datei mit , PID <Nummer>, im Namen markiert". Mehrere markierte Dateien müssen zum selben
+Patienten gehören. Im Umbenennen, in der Adresszeile und im Suchfeld bleiben Strg+M und Strg+P wie gewohnt.
 Den ganzen Pfad liest MOReiter aus dem Fenstertitel des FreeCommanders; dafür stellt es dort (solange kein
 FreeCommander läuft) [Form] MainWindowTitle=[path] statt [folder] ein ([Dokumente] FCPfadTitel=0: nicht).
 In der Laborliste ("Pathologische Laborwerte" von Dateilese): m, v, Leertaste Medical Office, p, Enter

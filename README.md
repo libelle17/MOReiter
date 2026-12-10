@@ -93,7 +93,9 @@ nach dessen Patientennummer (`[Dokumente] Dok=`, Vorgabe `p:\dok`, also z.B. `p:
   Vorname, TT.MM.JJJJ, …“) springen dieselben Buchstaben wie in Medical Office mit Alt statt Strg zu den anderen
   Programmen (Alt+M Medical Office, Alt+P Laufzettel, Alt+O Onlinebefunde, Alt+Umsch+L LibreView …), Strg+Alt+D zum
   Explorer und Strg+Alt+J öffnet das Sprungmenü (s. Stufe 1); MOReiter stellt dafür den Fenstertitel des
-  FreeCommanders auf den ganzen Pfad (`MainWindowTitle=[path]`, abschaltbar mit `[Dokumente] FCPfadTitel=0`).
+  FreeCommanders auf den ganzen Pfad (`MainWindowTitle=[path]`, abschaltbar mit `[Dokumente] FCPfadTitel=0`),
+- im Windows-Explorer in jedem Ordner: Strg+M öffnet den Patienten der markierten Datei mit „, PID <Pat_id>,“ im
+  Namen in Medical Office, Strg+P seinen Patientenlaufzettel (erstellt ihn, falls es noch keinen gibt).
 
 ## 4. Labor über Online-Portal
 

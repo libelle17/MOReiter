@@ -144,6 +144,8 @@
 ;            Strg+Alt+Ue       Medikationsplan (BMP) als XML nach P:\BMP (BmpErzeugen, BmpLesen.exe): in der Karteikarte aus
 ;                              dem Dokument der markierten Zeile (Texterkennung Datum/Uhrzeit, Dateien aus medoff),
 ;                              im FreeCommander (Alt+Einfg) bzw. Explorer aus den markierten Dateien
+;            Strg+M, Strg+P    nur im Windows-Explorer (10.12.26): Patient der markierten Datei ", PID <Pat_id>,"
+;                              in Medical Office bzw. dessen Laufzettel ([Aufrufe] Strg+P), s. FremdTaste
 ;            Alt+W             im Medikamentenkatalog: Klappliste "Alle Wirkstaerken" aufklappen; dort ausserdem
 ;                              Alt+F Favoriten, Alt+L Alle, Alt+M Meistgenutzt, Alt+R "nur rabattierte" um-
 ;                              schalten, Alt+S Schliessen, Alt+P Pfeil an "<Alle Produkte>", Strg+F ins Suchfeld, Alt+Umsch+M erster Listeneintrag
@@ -6538,6 +6540,8 @@ Func TastenTabelle()
 	For $i = 0 To UBound($nur) - 1
 		$t &= StringFormat($f, $nur[$i][0], $nur[$i][1], $nur[$i][2], $nur[$i][3], $nur[$i][4]) & @CRLF
 	Next
+	; 10.12.26: Strg+M/Strg+P im Explorer zur markierten Datei mit PID (s. FremdTaste)
+	If FremdStrgAufrufNr(0x50) >= 0 Then $t &= "Explorer, markierte Datei "", PID <Pat_id>,"": Strg+M Medical Office, Strg+P Laufzettel" & @CRLF
 	Return StringTrimRight($t, 2)
 EndFunc
 
@@ -7153,8 +7157,21 @@ EndFunc
 ; 6.12.26: Aufgabe zu einer Taste im FreeCommander/Explorer mit erkanntem Patienten (im Hook, s. FremdPruefen):
 ; Alt+M bzw. Alt+V Patient in Medical Office, Alt[+Umsch]+Buchstabe s. FremdAufrufNr (nicht in Eingabefeldern wie
 ; Umbenennen oder Adresszeile), Strg+Alt+D Explorer, Strg+Alt+J Sprungmenue; "" = Taste geht normal weiter
+; 10.12.26: Strg+M bzw. Strg+P nur im Windows-Explorer, in jedem Ordner: Patient aus der markierten Datei mit
+; ", PID <Pat_id>," im Namen (sonst wie Alt+M/Alt+P aus dem Ordner); ob eine solche markiert ist, prueft erst
+; FremdAufruf (die Auswahl per COM zu lesen dauert fuer den Hook zu lange). Nicht im FreeCommander (Strg+M =
+; Mehrfaches Umbenennen); Strg+P ist der Befehl unter [Aufrufe] Strg+P (Vorgabe Laufzettel oeffnen/erstellen)
 Func FremdTaste($vk)
 	If _WinAPI_GetForegroundWindow() <> $gFremdHwnd Then Return ""
+	If $gFremdOrt = "Explorer" And ($vk = 0x4D Or $vk = 0x50) And StrgAllein() And Not Gedrueckt(0x10) Then
+		Local $ziel = "MO"
+		If $vk = 0x50 Then
+			$ziel = FremdStrgAufrufNr($vk)
+			If $ziel < 0 Then Return ""
+		EndIf
+		If TextFokus() Then Return ""
+		Return "Fremd:Datei:" & $ziel
+	EndIf
 	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then Return ""
 	If Gedrueckt(0x5B) Or Gedrueckt(0x5C) Then Return ""
 	Local $umsch = Gedrueckt(0x10)
@@ -7175,6 +7192,31 @@ Func FremdTaste($vk)
 	EndIf
 	If TextFokus() Then Return ""
 	Return "Fremd:" & $was
+EndFunc
+
+; 10.12.26: Nummer in $gAufrufe zu Strg+Buchstabe (ohne Umsch) mit einer Befehlszeile {pat} o.ae. (AufrufArt
+; "Programm"), -1 ohne
+; Aufruf in: FremdTaste
+Func FremdStrgAufrufNr($vk)
+	For $i = 0 To UBound($gAufrufe) - 1
+		If $gAufrufe[$i][1] = $vk And Not $gAufrufe[$i][2] And AufrufArt($gAufrufe[$i][3]) = "Programm" Then Return $i
+	Next
+	Return -1
+EndFunc
+
+; 10.12.26: Pat_id aus den im Explorer-Fenster markierten Dateien (Name mit ", PID <Pat_id>,"), 0 ohne;
+; @error = 1, wenn die markierten Dateien zu verschiedenen Patienten gehoeren
+; Aufruf in: FremdAufruf
+Func ExplorerAuswahlPid()
+	Local $dateien = BmpExplorerAuswahl(), $pid = 0
+	If @error Then Return 0
+	For $d In $dateien
+		Local $m = StringRegExp(StringRegExpReplace($d, "^.*\\", ""), "(?i), ?PID (\d{1,9})\b", 1)
+		If @error Then ContinueLoop
+		If $pid And Int($m[0]) <> $pid Then Return SetError(1, 0, 0)
+		$pid = Int($m[0])
+	Next
+	Return $pid
 EndFunc
 
 ; 6.12.26: Adlib (300 ms): ist ein FreeCommander- oder Explorer-Fenster vorn, nach jedem Titelwechsel den Patienten
@@ -7279,17 +7321,32 @@ EndFunc
 ; 6.12.26: "Fremd:..." (Taste im FreeCommander/Explorer, s. FremdTaste): Patient zum Ordner frisch feststellen, in der
 ; Ablage der Downloads aus der ersten markierten Datei "Nachname, Vorname, TT.MM.JJJJ, ..." (so benennt MOReiter die
 ; Berichte), Name und Geburtsdatum zur Pat_id aus Medical Office; dann FremdAusfuehren
+; 10.12.26: "Datei:..." (Strg+M/Strg+P im Explorer): zuerst die markierte Datei mit ", PID <Pat_id>,", sonst wie oben
 Func FremdAufruf($was)
-	Local $h = _WinAPI_GetForegroundWindow()
-	If Not ModifierLos() Then Return Meldung("Alt bitte loslassen")
+	Local $h = _WinAPI_GetForegroundWindow(), $datei = (StringLeft($was, 6) = "Datei:")
+	If $datei Then $was = StringTrimLeft($was, 6)
+	If Not ModifierLos() Then Return Meldung(($datei ? "Strg" : "Alt") & " bitte loslassen")
 	If $h <> $gFremdHwnd Or $gFremdOrt = "" Then Return False
 	Local $ort = $gFremdOrt
 	FremdErmitteln($h, $ort)
-	Local $pid = $gFremdPid, $nach = "", $vor = "", $geb = "", $name = $gFremdName
+	Local $pid = $gFremdPid, $nach = "", $vor = "", $geb = "", $name = $gFremdName, $auswahl = $gFremdAuswahl
+	; 10.12.26: Patient der markierten Datei nur fuer diesen Aufruf, nicht in $gFremdPid (sonst fingen die
+	; Alt-Tasten in diesem Ordner bis zum naechsten Titelwechsel ab)
+	If $datei Then
+		Local $dpid = ExplorerAuswahlPid()
+		If @error Then Return Meldung("Die markierten Dateien geh" & ChrW(246) & "ren zu verschiedenen Patienten (PID)")
+		If $dpid Then
+			$pid = $dpid
+			$name = ""
+			$auswahl = False
+		ElseIf $pid = 0 And $name = "" And Not $auswahl Then
+			Return Meldung("Keine Datei mit "", PID <Nummer>,"" im Namen markiert")
+		EndIf
+	EndIf
 	If $pid Then
 		If Not MOPatDatenNr($pid, $nach, $vor, $geb) Then Return Meldung("Patient " & $pid & " nicht in Medical Office gefunden (Datenbank erreichbar?)")
 	Else
-		If $gFremdAuswahl Then
+		If $auswahl Then
 			Local $dateien = ($ort = "FC") ? BmpFCAuswahl() : BmpExplorerAuswahl()
 			If Not @error Then
 				For $d In $dateien
