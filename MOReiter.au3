@@ -459,6 +459,9 @@ ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePATest" Then
 	Exit EPATestAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : "")
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAAnsicht" Then
 	Exit EPAAnsichtAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : @TempDir & "\epa_ansicht")
+; 11.12.26: Pruefaufruf: verdeckende Fenster wie "Patienteninfo" verkleinern (BVVerdeckendeVerkleinern), Exitcode = Anzahl
+ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Verkleinern" Then
+	Exit BVVerdeckendeVerkleinern(WinGetHandle($MOFenster))
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Kennwort" Then
 	Exit KennwortHinterlegen() ? 0 : 1
 ElseIf $CmdLine[0] > 0 And StringLeft($CmdLine[1], 9) = "moreiter:" Then
@@ -12457,6 +12460,13 @@ Func BVePA($hMO, $pid)
 	EndIf
 	Local $versuche = Int(Einst("Briefversand", "ePAVersuche", "2")), $grund = "", $datum = BVBriefDatum($pid)
 	For $v = 1 To $versuche
+		; 11.12.26: Fenster wie "Patienteninfo" verdecken sonst den Pfeil der Briefzeile
+		Local $nVerkl = BVVerdeckendeVerkleinern($hMO)
+		If $nVerkl Then
+			BriefLog("Auto: " & $nVerkl & " verdeckende(s) Fenster verkleinert")
+			Sleep(500)
+			MetVorn($hMO)
+		EndIf
 		; Briefzeile: beim ersten Mal von der Markierung nach dem Versand aus, danach vom Ende der Kartei
 		Local $zurueck = ($v = 1) ? BVBriefzeileWaehlen($hMO, $pid) : BVBriefzeileNeu($hMO, $pid)
 		If $zurueck = "" Then
@@ -12499,6 +12509,45 @@ Func BVePA($hMO, $pid)
 		EndIf
 	Next
 	$gBVErgebnis.Item("ePA") = "nicht hochgeladen nach " & $versuche & " Versuchen: " & $grund
+EndFunc
+
+; 11.12.26: sichtbare, nicht verkleinerte Fenster von medoff.exe, deren Titel mit einem der Titel aus [Briefversand]
+; VerdeckTitel= (mehrere mit |, Vorgabe "Patienteninfo") beginnt, verkleinern wie mit dem Knopf "-" (WM_SYSCOMMAND
+; SC_MINIMIZE); sie liegen sonst ueber der Karteikarte und verdecken den Pfeil zum Hochladen. Gesucht werden eigene
+; Fenster und Fenster innerhalb des MO-Hauptfensters. Anzahl der verkleinerten (Titel nicht ins Protokoll: nennt den Patienten)
+Func BVVerdeckendeVerkleinern($hMO)
+	Local $titel = StringSplit(Einst("Briefversand", "VerdeckTitel", "Patienteninfo"), "|"), $n = 0
+	Local $l = WinList()
+	For $i = 1 To $l[0][0]
+		If $l[$i][1] <> $hMO Then $n += BVVerdeckendesVerkleinern($l[$i][1], $titel)
+	Next
+	Local $k = _WinAPI_EnumChildWindows($hMO, False)
+	If IsArray($k) Then
+		For $i = 1 To $k[0][0]
+			$n += BVVerdeckendesVerkleinern($k[$i][0], $titel)
+		Next
+	EndIf
+	Return $n
+EndFunc
+
+; 11.12.26: Fenster $h verkleinern, wenn es zu BVVerdeckendeVerkleinern passt; 1 wenn verkleinert, sonst 0
+Func BVVerdeckendesVerkleinern($h, ByRef $titel)
+	Local $t = _WinAPI_GetWindowText($h), $passt = False
+	If $t = "" Then Return 0
+	For $j = 1 To $titel[0]
+		Local $m = StringStripWS($titel[$j], 3)
+		If $m <> "" And StringLeft($t, StringLen($m)) = $m Then $passt = True
+	Next
+	If Not $passt Then Return 0
+	Local $st = WinGetState($h)
+	If Not BitAND($st, 2) Or BitAND($st, 16) Then Return 0
+	If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then Return 0
+	_SendMessage($h, 0x112, 0xF020, 0) ; WM_SYSCOMMAND, SC_MINIMIZE (wie der Knopf "-" oder Alt+Leertaste, n)
+	Sleep(200)
+	; reagiert es darauf nicht, unmittelbar per ShowWindow verkleinern
+	$st = WinGetState($h)
+	If BitAND($st, 2) And Not BitAND($st, 16) Then WinSetState($h, "", @SW_MINIMIZE)
+	Return 1
 EndFunc
 
 ; 11.12.26: zur Fehlersuche, wenn die Briefzeile nicht hochgeladen wurde: Bildschirmfoto von MO nach

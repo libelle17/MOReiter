@@ -476,7 +476,9 @@ MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>]
                                Exitcode 0 versandt, 10 nichts angelegt, 20 Brief angelegt, aber nicht versandt
                                (nicht wiederholen), 30 Probe gelungen, 40 kein KIM-Empfänger (nicht über MO
                                versandt, ePA versucht; Faxen bleibt dem Aufrufer); Protokoll %APPDATA%\MOReiter\Briefversand.log
-                               (ohne Patientendaten; Fotos erfolgloser ePA-Versuche in %APPDATA%\MOReiter\ePAFehler)
+                               (ohne Patientendaten; Fotos erfolgloser ePA-Versuche in %APPDATA%\MOReiter\ePAFehler); vor dem
+                               Hochladen werden Fenster "Patienteninfo" ([Briefversand] VerdeckTitel=) verkleinert
+MOReiter.exe Verkleinern       verkleinert diese Fenster sofort (Exitcode = Anzahl)
 MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([MOStart] HaengtSek=, 90 s), wird es
                                beendet; läuft es nicht, wird es gestartet und mit dem hinterlegten Kennwort
                                angemeldet. Exitcode 0 = bereit
