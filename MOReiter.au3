@@ -429,6 +429,8 @@ Global $gDokFenster = ObjCreate("Scripting.Dictionary")
 Global $gSpeichern = False, $gDoppelAufgabe = "", $gDoppelZeit = 0, $gDoppelMs = 400, $gEinmalSpeichern = False
 ; 8.12.26: Ergebnis des automatischen Briefversands (BriefversandAuto)
 Global $gBVErgebnis = ObjCreate("Scripting.Dictionary")
+; 11.12.26: Brief als RTF-Datei (Briefversand rtf=), statt ihn aus dem offenen Word-/LibreOffice-Fenster zu kopieren
+Global $gBVRtf = ""
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -1704,15 +1706,17 @@ EndFunc
 ; markieren und kopieren, in Medical Office einen Brief aus der Vorlage ([BriefEinfuegen] Kuerzel=qea, eArztbrief)
 ; anlegen, den Text dort einfuegen und mit F2 speichern. Danach kommt der alte Inhalt der Zwischenablage zurueck;
 ; geht etwas schief, bleibt der Brieftext in der Zwischenablage (zum Einfuegen von Hand). Esc bricht ab.
-Func BriefEinfuegen()
+; 11.12.26: $rtf = RTF-Datei des Briefs (Briefversand rtf=): dann kein Word-/LibreOffice-Fenster noetig
+; Aufruf in: MOReiter.Ausfuehren (b, e), MOReiter.BriefversandAblauf
+Func BriefEinfuegen($rtf = "")
 	Local $hMO = WinGetHandle($MOFenster)
 	If @error Then Return Meldung("Medical Office nicht gefunden")
 	Local $pid = MOOffenePatId($hMO)
 	If Not $pid Then Return Meldung("Brief einfuegen: Patientennummer des geoeffneten Patienten nicht feststellbar")
-	Local $hWord = BriefWordFenster($pid)
-	If Not $hWord Then Return Meldung("Brief einfuegen: kein offener Arztbrief zu Pat. " & $pid & " in Word oder LibreOffice" & @CRLF & _
+	Local $hWord = ($rtf = "") ? BriefWordFenster($pid) : 0
+	If $rtf = "" And Not $hWord Then Return Meldung("Brief einfuegen: kein offener Arztbrief zu Pat. " & $pid & " in Word oder LibreOffice" & @CRLF & _
 			"(Fenstertitel mit ""PID " & $pid & ", Arztbrief vom TT.MM.JJ hhmmss"")")
-	Local $brief = StringRegExp(WinGetTitle($hWord), "PID " & $pid & ", Arztbrief vom \d{1,2}\.\d{1,2}\.\d{2} \d{6}", 1)
+	Local $brief = StringRegExp($hWord ? WinGetTitle($hWord) : "", "PID " & $pid & ", Arztbrief vom \d{1,2}\.\d{1,2}\.\d{2} \d{6}", 1)
 	$brief = @error ? "" : $brief[0]
 	; ab hier keine echten Tasten mehr (auch nicht in die Rueckfrage: ein getipptes j beantwortete sie sonst)
 	$gSucheAbbruch = False
@@ -1730,7 +1734,7 @@ Func BriefEinfuegen()
 	Local $alt = AblageSichern(), $altOk = Not @error
 	$gSucheLaeuft = True
 	HinweisStehend("Brief einfuegen ... Tastatur gesperrt, Esc bricht ab")
-	Local $ok = BriefEinfuegenAblauf($hMO, $hWord, $brief)
+	Local $ok = BriefEinfuegenAblauf($hMO, $hWord, $brief, $rtf)
 	$gSucheLaeuft = False
 	$gTastenSperre = False
 	If $gSucheAbbruch Then
@@ -1744,26 +1748,30 @@ Func BriefEinfuegen()
 	Return True
 EndFunc
 
-Func BriefEinfuegenAblauf($hMO, $hWord, $brief)
+Func BriefEinfuegenAblauf($hMO, $hWord, $brief, $rtf = "")
 	Local $pause = Int(Einst("BriefEinfuegen", "Pause", $defBEPause))
-	; Word bzw. LibreOffice: alles markieren und kopieren
-	If Not MetVorn($hWord) Then Return Meldung("Brief einfuegen: Fenster des Arztbriefs laesst sich nicht aktivieren")
-	DllCall("user32.dll", "bool", "OpenClipboard", "hwnd", 0)
-	DllCall("user32.dll", "bool", "EmptyClipboard")
-	DllCall("user32.dll", "bool", "CloseClipboard")
-	; Strg+A; in LibreOffice markiert es in einer Tabelle erst die Zelle, dann die Tabelle, erst dann alles
-	For $i = 1 To 3
-		TasteEinspeisen(0x41, False, True)
-		Sleep(100)
-	Next
-	Sleep(50)
-	TasteEinspeisen(0x43, False, True) ; Strg+C
-	Local $t = TimerInit()
-	While ClipGet() = ""
-		If $gSucheAbbruch Then Return False
-		If TimerDiff($t) > 5000 Then Return Meldung("Brief einfuegen: Word bzw. LibreOffice hat nichts in die Zwischenablage kopiert")
+	If $rtf <> "" Then
+		If Not AblageRtf($rtf) Then Return Meldung("Brief einfuegen: RTF-Datei nicht in die Zwischenablage: " & $rtf)
+	Else
+		; Word bzw. LibreOffice: alles markieren und kopieren
+		If Not MetVorn($hWord) Then Return Meldung("Brief einfuegen: Fenster des Arztbriefs laesst sich nicht aktivieren")
+		DllCall("user32.dll", "bool", "OpenClipboard", "hwnd", 0)
+		DllCall("user32.dll", "bool", "EmptyClipboard")
+		DllCall("user32.dll", "bool", "CloseClipboard")
+		; Strg+A; in LibreOffice markiert es in einer Tabelle erst die Zelle, dann die Tabelle, erst dann alles
+		For $i = 1 To 3
+			TasteEinspeisen(0x41, False, True)
+			Sleep(100)
+		Next
 		Sleep(50)
-	WEnd
+		TasteEinspeisen(0x43, False, True) ; Strg+C
+		Local $t = TimerInit()
+		While ClipGet() = ""
+			If $gSucheAbbruch Then Return False
+			If TimerDiff($t) > 5000 Then Return Meldung("Brief einfuegen: Word bzw. LibreOffice hat nichts in die Zwischenablage kopiert")
+			Sleep(50)
+		WEnd
+	EndIf
 	; Medical Office: Fokus in die Karteikarte, Kuerzel der Vorlage tippen
 	If Not MetVorn($hMO) Then Return Meldung("Brief einfuegen: Medical Office laesst sich nicht aktivieren")
 	Local $hGrid = KarteiListe($hMO)
@@ -8706,6 +8714,20 @@ Func AblageSichern()
 	Return $erg
 EndFunc
 
+; 11.12.26: Inhalt einer RTF-Datei als "Rich Text Format" in die Zwischenablage (wie beim Kopieren aus LibreOffice)
+; Aufruf in: MOReiter.BriefEinfuegenAblauf
+Func AblageRtf($datei)
+	Local $h = FileOpen($datei, 16)
+	If $h = -1 Then Return False
+	Local $b = FileRead($h)
+	FileClose($h)
+	If BinaryLen($b) < 10 Or BinaryToString(BinaryMid($b, 1, 5)) <> "{\rtf" Then Return False
+	Local $fmt = DllCall("user32.dll", "uint", "RegisterClipboardFormatW", "wstr", "Rich Text Format")
+	If @error Or Not $fmt[0] Then Return False
+	Local $a[1][2] = [[$fmt[0], $b & Binary("0x00")]]
+	Return AblageZurueck($a)
+EndFunc
+
 Func AblageZurueck($a)
 	Local $r = DllCall("user32.dll", "bool", "OpenClipboard", "hwnd", 0)
 	If @error Or Not $r[0] Then Return False
@@ -12210,6 +12232,8 @@ EndFunc
 ; Rueckgabe (Exitcode): 0 versandt, 10 nichts in MO angelegt (darf wiederholt werden), 20 Brief in MO angelegt,
 ; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt), 30 Probe bis vor dem Versenden gelungen,
 ; 40 Brief in MO angelegt, aber kein KIM-Empfaenger: Briefversand abgebrochen, ePA versucht (ausser bei probe).
+; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
+; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
 ; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
 ; Protokoll: %APPDATA%\MOReiter\Briefversand.log (Pat_id und Empfaenger, keine Patientennamen).
 
@@ -12219,6 +12243,7 @@ Func BriefversandAuto()
 		If StringRegExp($CmdLine[$i], "^\d{1,9}$") Then $pid = Int($CmdLine[$i])
 		If $CmdLine[$i] = "probe" Then $probe = True
 		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $datei = StringTrimLeft($CmdLine[$i], 9)
+		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
 	Next
 	$gBVErgebnis.RemoveAll()
 	Local $code = BriefversandAblauf($pid, $probe)
@@ -12246,7 +12271,11 @@ Func BriefversandAblauf($pid, $probe)
 	Local $hMO = WinGetHandle($MOFenster)
 	If @error Then Return BVFehler(10, "Medical Office nicht gefunden")
 	; genau ein offener Brief dieses Patienten (sonst nimmt BriefEinfuegen womoeglich den falschen)
-	If BriefFensterZahl($pid) <> 1 Then Return BVFehler(10, BriefFensterZahl($pid) & " offene Arztbrief-Fenster zu Pat. " & $pid & " (erwartet 1)")
+	If $gBVRtf <> "" Then
+		If Not FileExists($gBVRtf) Then Return BVFehler(10, "RTF-Datei fehlt: " & $gBVRtf)
+	ElseIf BriefFensterZahl($pid) <> 1 Then
+		Return BVFehler(10, BriefFensterZahl($pid) & " offene Arztbrief-Fenster zu Pat. " & $pid & " (erwartet 1)")
+	EndIf
 	Local $fehler = BVPatientKartei($hMO, $pid)
 	If $fehler <> "" Then Return BVFehler(10, $fehler)
 	Local $eintragsart = Int(Einst("Briefversand", "Eintragsart", "848"))
@@ -12255,7 +12284,7 @@ Func BriefversandAblauf($pid, $probe)
 	Local $vorNr = (UBound($vor) > 0) ? $vor[0][0] : 0
 	MOHinweiseSchliessen("bei Pat. " & $pid)
 	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(10, "vor dem Einfuegen ist nicht mehr Pat. " & $pid & " offen")
-	Local $ok = BriefEinfuegen()
+	Local $ok = BriefEinfuegen($gBVRtf)
 	; der neue Eintrag: genau einer, juenger als alle bisherigen
 	Local $neu, $t = TimerInit()
 	Do
@@ -12481,6 +12510,16 @@ Func BVePA($hMO, $pid)
 			$grund = $zurueck
 		EndIf
 		BriefLog("Auto: ePA-Versuch " & $v & " ohne Erfolg: " & $grund & "; " & BVFehlerBild($hMO, $pid, $v) & "; pruefe die Anwenderansicht ePA")
+		; 11.12.26: Fehlermeldung von MO zum Upload (z.B. Internal Server Error der ePA) schliessen, sonst sperrt sie MO
+		Local $nMeld = 0, $tm = TimerInit()
+		While TimerDiff($tm) < 2000
+			$nMeld += MOMeldungenOK("nach ePA-Versuch " & $v)
+			Sleep(250)
+		WEnd
+		If $nMeld Then
+			BriefLog("Auto: " & $nMeld & " Meldung(en) von MO nach dem ePA-Versuch mit OK geschlossen")
+			$grund &= "; MO meldete einen Fehler beim Upload"
+		EndIf
 		; Anwenderansicht ePA lesen, danach zurueck in die Kartei
 		Local $text = BVePALesen($hMO)
 		Local $fehlerLesen = @error
@@ -13442,9 +13481,38 @@ Func MOHinweiseSchliessen($wo, $ms = 0)
 			If Not WinWaitClose($h, "", 3) Then WinClose($h)
 			$n += 1
 		Next
+		$n += MOMeldungenOK($wo)
 		If $n > 0 Or TimerDiff($t) >= $ms Then ExitLoop
 		Sleep(250)
 	Until False
+	Return $n
+EndFunc
+
+; 11.12.26: Meldungen von medoff.exe im eigenen Stil (Klasse TfrmDialogStyle21, Text nur gemalt) mit genau einem
+; sichtbaren Knopf "OK" schliessen, z.B. "Bei der Funktion 'Upload eines ePA-Dokumentes' ist ein Fehler aufgetreten"
+; und "Zu diesem Eintrag ist bereits ein Upload aktiv" nach erfolglosem ePA-Versuch: sie verdeckten das Suchfeld, alle
+; folgenden Briefe scheiterten mit Code 10. Andere Dialoge (mehrere Knoepfe) bleiben. Nur fuer die Automatik.
+; Aufruf in: MOReiter.MOHinweiseSchliessen, MOReiter.BVePA. Anzahl der geschlossenen
+Func MOMeldungenOK($wo)
+	Local $l = WinList("[CLASS:TfrmDialogStyle21]"), $n = 0
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If Not BitAND(WinGetState($h), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		Local $hOK = 0, $zahl = 0
+		For $k = 1 To 10
+			Local $hb = ControlGetHandle($h, "", "[CLASS:TmoButtonFlat; INSTANCE:" & $k & "]")
+			If @error Then ExitLoop
+			If Not _WinAPI_IsWindowVisible($hb) Then ContinueLoop
+			$zahl += 1
+			If StringStripWS(ControlGetText($h, "", $hb), 3) = "OK" Then $hOK = $hb
+		Next
+		If $zahl <> 1 Or Not $hOK Then ContinueLoop
+		ControlClick($h, "", $hOK)
+		If Not WinWaitClose($h, "", 3) Then WinClose($h)
+		MOStartLog("MO-Meldung (" & $l[$i][0] & ") " & $wo & " mit OK geschlossen")
+		$n += 1
+	Next
 	Return $n
 EndFunc
 
