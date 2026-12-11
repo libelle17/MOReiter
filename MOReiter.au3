@@ -12502,9 +12502,17 @@ Func BVePA($hMO, $pid)
 				$gBVErgebnis.Item("ePA") = "nicht hochgeladen: " & $kurz & (($f = "") ? " (Karteieintrag info angelegt)" : " (Karteieintrag info fehlgeschlagen: " & $f & ")")
 				Return
 			EndIf
+			; 11.12.26: ging heute schon ein frueherer eArztbrief an den Patienten, kann der in der Liste stehen: dann
+			; nicht als hochgeladen werten (Anlass: zweiter Brief des Tages faelschlich als hochgeladen gemeldet)
 			If BVePABriefDa($text) Then
-				$gBVErgebnis.Item("ePA") = "hochgeladen (eArztbrief von heute steht in der ePA-Liste)"
-				Return
+				Local $frueher = BVFruehereEArztbriefeHeute($pid)
+				If $frueher = 0 Then
+					$gBVErgebnis.Item("ePA") = "hochgeladen (eArztbrief von heute steht in der ePA-Liste)"
+					Return
+				EndIf
+				BriefLog("Auto: eArztbrief von heute in der ePA-Liste, aber " & (($frueher < 0) ? "medoff nicht lesbar" : _
+						$frueher & " frueherer eArztbrief heute") & ": nicht als hochgeladen gewertet")
+				$grund &= "; eArztbrief von heute in der ePA-Liste, kann ein frueherer sein"
 			EndIf
 		EndIf
 	Next
@@ -12743,6 +12751,23 @@ Func BVePAMeldung($text)
 		If StringInStr($text, StringStripWS(StringLeft($liste[$i], $p - 1), 3)) Then Return StringStripWS(StringMid($liste[$i], $p + 1), 3)
 	Next
 	Return ""
+EndFunc
+
+; 11.12.26: Zahl der eArztbrief-Eintraege (Eintragsart 848) des Patienten vom selben Tag wie der juengste Eintrag, die
+; vor dem jetzigen Brief ($gBVErgebnis("Ltag") = sein FSurogat) entstanden sind; -1, wenn medoff nicht lesbar
+Func BVFruehereEArztbriefeHeute($pid)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return -1
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT COUNT(*) FROM ltag WHERE FPatnr=" & Int($pid) & " AND FEintragsart=848 AND FText LIKE 'eArztbrief%'" & _
+			" AND FSurogat<" & Number($gBVErgebnis.Item("Ltag")) & " AND FDatum=(SELECT MAX(FDatum) FROM ltag WHERE FPatnr=" & Int($pid) & ")")
+	Local $n = -1
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then $n = Number($rs.Fields(0).Value)
+		$rs.Close
+	EndIf
+	$cn.Close
+	Return $n
 EndFunc
 
 ; 10.12.26: steht ein eArztbrief mit dem heutigen ePA-Datum in der erkannten Liste?
