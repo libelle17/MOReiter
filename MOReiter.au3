@@ -12890,7 +12890,11 @@ EndFunc
 Func BVPatientKartei($hMO, $pid)
 	Local $fehler = MOPatientOeffnen($hMO, $pid)
 	If $fehler <> "" Then Return "Patient nicht geoeffnet: " & $fehler
-	If Not BVPatientWarten($hMO, $pid, 15000) Then Return "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO)
+	If Not BVPatientWarten($hMO, $pid, 15000) Then
+		; 12.12.26: eine offen gebliebene Patientenauswahl verdeckte sonst das Suchfeld fuer alle folgenden Briefe
+		MOPatAuswahlSchliessen("nach Pat. " & $pid)
+		Return "in MO ist nicht Pat. " & $pid & " offen, sondern " & MOOffenePatId($hMO)
+	EndIf
 	; 9.12.26: z.B. "Geburtstag !!!" kommt kurz nach dem Oeffnen und sperrt MO (Brief aus der Vorlage ging sonst nicht auf)
 	MOHinweiseSchliessen("bei Pat. " & $pid, Int(Einst("Briefversand", "HinweisWarten", "2000")))
 	If Not Reiter("Kartei") Then Return "Anwenderansicht Kartei nicht gewaehlt"
@@ -13221,9 +13225,17 @@ EndFunc
 ; nur nach vorn geholt; geklickt wird nur, wenn unter der Feldmitte wirklich das Suchfeld liegt, der alte Inhalt per
 ; EM_SETSEL markiert (Strg+A oeffnet in MO die Auftragserfassung), die Nummer getippt und nur dann zweimal Return
 ; gedrueckt, wenn das Feld genau die Nummer enthaelt. Rueckgabe "" bei Erfolg, sonst der Grund
+; 12.12.26: Anlass: MO suchte nach "`<Nummer>" (Backtick vermutlich von einer haengenden Totaste, deutsches Layout
+; Umschalt+Akut), die leere Patientenauswahl (TPatauswahlForm) blieb offen, verdeckte das Suchfeld und alle folgenden
+; Briefe scheiterten mit Code 10. MO merkt sich den Suchbegriff aus den Tastenanschlaegen, nicht aus dem Feldtext: per
+; WM_SETTEXT gesetzte Nummern sucht es nicht (getestet), es oeffnete wieder die Auswahl mit dem alten "`<Nummer>". Deshalb
+; weiter tippen, vorher eine Leertaste (verbraucht eine wartende Totaste); nach dem ersten Enter muss im Feld der
+; Patientenauswahl genau die Nummer stehen, sonst wird sie geschlossen und kein zweites Enter gedrueckt. Eine offene
+; Patientenauswahl wird auch vorher und, wenn sie nach dem zweiten Enter stehen bleibt, danach geschlossen.
 Func MOPatientOeffnen($hMO, $pid)
 	$pid = String(Int($pid))
 	If Not WinExists($hMO) Then Return "MO-Hauptfenster nicht gefunden"
+	MOPatAuswahlSchliessen("vor Pat. " & $pid)
 	If MOOffenePatId($hMO) = Int($pid) Then
 		MetVorn($hMO)
 		Return ""
@@ -13231,6 +13243,9 @@ Func MOPatientOeffnen($hMO, $pid)
 	Local $hFeld = 0
 	Local $fehler = MOSuchfeldFokus($hMO, $hFeld)
 	If $fehler <> "" Then Return $fehler
+	; Leertaste: eine haengende Totaste kommt damit (ggf. mit dem Leerzeichen) ins Feld statt vor die Nummer oder das Enter
+	Send("{SPACE}")
+	Sleep(50)
 	DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hFeld, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
 	Sleep(50)
 	Send($pid, 1)
@@ -13244,9 +13259,58 @@ Func MOPatientOeffnen($hMO, $pid)
 	Next
 	If Not $ok Then Return "im MO-Suchfeld steht nicht genau '" & $pid & "', daher kein Return"
 	Send("{ENTER}")
-	Sleep(500)
+	; die Patientenauswahl muss genau nach $pid suchen, sonst wuerde das zweite Enter ggf. einen anderen Patienten waehlen
+	Local $t = TimerInit(), $hAusw = 0
+	While TimerDiff($t) < 1500
+		If MOOffenePatId($hMO) = Int($pid) Then Return ""
+		$hAusw = WinGetHandle("[CLASS:TPatauswahlForm]")
+		If $hAusw Then ExitLoop
+		Sleep(100)
+	WEnd
+	If $hAusw Then
+		Sleep(200)
+		If ControlGetText($hAusw, "", "[CLASS:TAlnumEdit; INSTANCE:1]") <> $pid Then
+			Local $falsch = MOPatAuswahlSchliessen("bei Pat. " & $pid)
+			Return "Patientenauswahl sucht nach '" & $falsch & "' statt '" & $pid & "', geschlossen"
+		EndIf
+	Else
+		Sleep(200)
+	EndIf
 	Send("{ENTER}")
+	; bleibt die Patientenauswahl offen (keine oder mehrere Treffer), ist der Patient nicht geoeffnet: schliessen
+	$t = TimerInit()
+	While TimerDiff($t) < 3000
+		If MOOffenePatId($hMO) = Int($pid) Then Return ""
+		If Not WinExists("[CLASS:TPatauswahlForm]") Then Return ""
+		Sleep(250)
+	WEnd
+	Local $inhalt = MOPatAuswahlSchliessen("nach Enter bei Pat. " & $pid)
+	If @extended > 0 Then Return "Patientenauswahl mit '" & $inhalt & "' blieb offen, geschlossen"
 	Return ""
+EndFunc
+
+; 12.12.26: schliesst sichtbare Patientenauswahl-Fenster von medoff.exe (Klasse TPatauswahlForm, "Patient auswaehlen"),
+; die ein Automatik-Versuch offen gelassen hat; sie verdeckten das Suchfeld der Kopfleiste. Protokolliert den Inhalt des
+; Suchfelds nur, wenn er aus Ziffern und Akzentzeichen besteht (sonst nur die Laenge: dort koennte ein Name stehen).
+; Rueckgabe: protokollierter Feldinhalt des zuletzt geschlossenen Fensters; @extended = Zahl der geschlossenen Fenster.
+; Nur fuer die Automatik (Briefversand, ePAAnsicht). Aufruf in: MOPatientOeffnen, BVPatientKartei
+Func MOPatAuswahlSchliessen($wo)
+	Local $l = WinList("[CLASS:TPatauswahlForm]"), $n = 0, $inhalt = ""
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If Not BitAND(WinGetState($h), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		Local $txt = ControlGetText($h, "", "[CLASS:TAlnumEdit; INSTANCE:1]")
+		$inhalt = StringRegExp($txt, "^[0-9`" & ChrW(180) & "^ ]*$") ? $txt : "<" & StringLen($txt) & " Zeichen>"
+		BriefLog("Auto: Patientenauswahl " & $wo & " offen, Suchfeld '" & $inhalt & "', wird geschlossen")
+		WinClose($h)
+		If Not WinWaitClose($h, "", 3) Then
+			ControlClick($h, "", "[CLASS:TNewBitBtn; TEXT:Abbrechen]")
+			If Not WinWaitClose($h, "", 3) Then BriefLog("Auto: Patientenauswahl " & $wo & " liess sich nicht schliessen")
+		EndIf
+		$n += 1
+	Next
+	Return SetExtended($n, $inhalt)
 EndFunc
 
 ; 9.12.26: Suchfeld oben in der Kopfleiste von Medical Office ("Suche nach Patientenname, Geburtsdatum oder ID", Klasse
