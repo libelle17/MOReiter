@@ -431,6 +431,7 @@ Global $gSpeichern = False, $gDoppelAufgabe = "", $gDoppelZeit = 0, $gDoppelMs =
 Global $gBVErgebnis = ObjCreate("Scripting.Dictionary")
 ; 11.12.26: Brief als RTF-Datei (Briefversand rtf=), statt ihn aus dem offenen Word-/LibreOffice-Fenster zu kopieren
 Global $gBVRtf = ""
+Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und die ePA, nicht versenden (Brief mit v)
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -12216,7 +12217,7 @@ EndFunc
 
 ; ==================================================================================================================
 ; 8.12.26: automatischer Briefversand (Aufruf von aussen, z.B. aus einer geplanten Aufgabe der Praxis):
-;   MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>]
+;   MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ergebnis=<Datei>]
 ; Voraussetzung: Medical Office laeuft angemeldet (s. MOBereit) und der Arztbrief des Patienten ist in Word bzw.
 ; LibreOffice offen (Fenstertitel "..., PID <Pat_id>, Arztbrief vom TT.MM.JJ hhmmss ...", genau ein solches Fenster).
 ; Ablauf: Patient ueber das Suchfeld oeffnen, Anwenderansicht Kartei, Brief einfuegen wie b, e (BriefEinfuegen),
@@ -12232,6 +12233,7 @@ EndFunc
 ; Rueckgabe (Exitcode): 0 versandt, 10 nichts in MO angelegt (darf wiederholt werden), 20 Brief in MO angelegt,
 ; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt), 30 Probe bis vor dem Versenden gelungen,
 ; 40 Brief in MO angelegt, aber kein KIM-Empfaenger: Briefversand abgebrochen, ePA versucht (ausser bei probe).
+; 12.12.26: "ablegen": Brief nur in die Kartei, Briefversand abbrechen, nicht versenden, ePA versuchen; Code 50.
 ; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
 ; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
 ; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
@@ -12244,6 +12246,7 @@ Func BriefversandAuto()
 		If $CmdLine[$i] = "probe" Then $probe = True
 		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $datei = StringTrimLeft($CmdLine[$i], 9)
 		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
+		If $CmdLine[$i] = "ablegen" Then $gBVAblegen = True
 	Next
 	$gBVErgebnis.RemoveAll()
 	Local $code = BriefversandAblauf($pid, $probe)
@@ -12370,6 +12373,15 @@ Func BriefversandAblauf($pid, $probe)
 		Sleep(800)
 	EndIf
 	MetVorn($hBV)
+	; 12.12.26: "ablegen" (Brief mit v statt f): Brief steht in der Kartei, Briefversand abbrechen, nicht versenden, nur ePA
+	If $gBVAblegen Then
+		ControlClick($hBV, "", "[CLASS:TmoButtonFlat; TEXT:Abbrechen]")
+		WinWaitClose($hBV, "", 5)
+		If $probe Then Return BVFehler(30, "Probe: Brief nur abgelegt, ePA nicht versucht")
+		BVFehler(50, "nur abgelegt (v), nicht versandt")
+		BVePA($hMO, $pid)
+		Return 50
+	EndIf
 	Local $grund = BVBriefversandFertig($hMO, $hBV, $pid, $neu[0][1], $probe)
 	If $grund <> "" Then
 		; nicht versandt: Briefversand schliessen, der Brief bleibt in der Kartei
