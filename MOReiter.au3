@@ -50,6 +50,11 @@
 ;                              und umgekehrt, der Trennstrich wird uebersprungen), danach rechts die oberste
 ;                              Zeile der Liste (Alt darf fuer mehrere Schritte gehalten bleiben)
 ;            Alt+O             in der MO-Tagesuebersicht: Knopf "Offene To-Dos" druecken
+;            Alt+1 ... Alt+0   13.12.26: in einer Tabelle (LibreOffice Calc/Excel), deren Fenstertitel [Beispiele] Titel=
+;                              (Vorgabe "Rechtschreibung") enthaelt: 1. ... 10. Beispiel der Zeile in Medical Office zeigen.
+;                              Beispiele = Zellen "<Pat_id> TT.MM.JJJJ" (von links gezaehlt); MOReiter kopiert die Zeile
+;                              (Umsch+Leertaste, Strg+C), oeffnet den Patienten (oeffnemo:), waehlt die Kartei und
+;                              blaettert wie Strg+Umsch+G zum Datum
 ;            Alt+G             ("gehe zu") im Hauptfenster von Medical Office: Cursor in das Suchfeld oben in der
 ;                              Kopfleiste, alter Inhalt markiert; Patientennummer, Geburtsdatum oder Name tippen,
 ;                              Enter (schneller als F4 "Patient auswaehlen")
@@ -856,6 +861,9 @@ Func HookAufgabe($vk)
 	If $vk = 0x46 And StrgAllein() And Not Gedrueckt(0x10) And KatalogAktiv() Then Return "Katalog:Suchen"
 	; 6.12.26: FreeCommander bzw. Explorer mit einem Patientenordner (s. FremdPruefen): Alt+Buchstabe wie im
 	; Patientenlaufzettel, Strg+Alt+D Explorer, Strg+Alt+J Sprungmenue
+	; 13.12.26: Alt+1 ... Alt+0 in der Rechtschreibtabelle (s. BeispielFenster): n-tes Beispiel der Zeile in Medical Office
+	If $vk >= 0x30 And $vk <= 0x39 And AltAllein() And Not Gedrueckt(0x10) And BeispielFenster() Then _
+			Return "Beispiel:" & (($vk = 0x30) ? 10 : $vk - 0x30)
 	If $gFremdOrt <> "" Then
 		Local $fremd = FremdTaste($vk)
 		If $fremd <> "" Then Return $fremd
@@ -1471,6 +1479,7 @@ Func Ausfuehren($aufgabe)
 		$aufgabe = StringTrimLeft($aufgabe, 8)
 	EndIf
 	If StringLeft($aufgabe, 6) = "Fremd:" Then Return FremdAufruf(StringTrimLeft($aufgabe, 6))
+	If StringLeft($aufgabe, 9) = "Beispiel:" Then Return BeispielSprung(Int(StringTrimLeft($aufgabe, 9)))
 	If $aufgabe = "Sprungmenue" Then Return SprungMenue(TagesAktiv() ? "Tages" : "MO")
 	If $aufgabe = "LetztePatienten" Then Return LetztePatienten()
 	If $aufgabe = "Menue" Then Return Menue()
@@ -7417,6 +7426,89 @@ Func MOOeffnen($pid)
 	Return True
 EndFunc
 
+; 13.12.26: ist das Fenster vorn eine Tabelle mit Beispielen (Titel enthaelt [Beispiele] Titel=, Vorgabe
+; "Rechtschreibung"; LibreOffice Calc oder Excel)? Im Hook, daher nur Titel und Klasse
+Func BeispielFenster()
+	Static $titel = ""
+	If $titel = "" Then $titel = Einst("Beispiele", "Titel", "Rechtschreibung")
+	Local $h = _WinAPI_GetForegroundWindow()
+	Local $kl = _WinAPI_GetClassName($h)
+	If $kl <> "SALFRAME" And $kl <> "XLMAIN" Then Return False
+	Return StringInStr(WinGetTitle($h), $titel) > 0
+EndFunc
+
+; 13.12.26: Alt+1 ... Alt+0 in der Rechtschreibtabelle: kopiert die Zeile mit dem Zellcursor (Umsch+Leertaste, Strg+C),
+; nimmt die $n-te Zelle der Form "<Pat_id> TT.MM.JJJJ", oeffnet den Patienten in Medical Office (oeffnemo:), wartet,
+; bis er offen ist, waehlt die Kartei und blaettert zum Datum (wie Strg+Umsch+G). Die Zwischenablage bleibt erhalten.
+Func BeispielSprung($n)
+	If Not ModifierLos() Then Return Meldung("Alt bitte loslassen")
+	Local $alt = ClipGet()
+	ClipPut("")
+	Send("+{SPACE}")
+	Sleep(150)
+	Send("^c")
+	Local $t = TimerInit(), $zeile = ""
+	While TimerDiff($t) < 2000
+		$zeile = ClipGet()
+		If $zeile <> "" Then ExitLoop
+		Sleep(50)
+	WEnd
+	Send("{ESC}") ; Laufrahmen der Kopie weg
+	ClipPut($alt)
+	If $zeile = "" Then Return Meldung("Zeile der Tabelle nicht kopiert")
+	Local $zellen = StringSplit(StringRegExpReplace($zeile, "[\r\n]+$", ""), @TAB, 2), $k = 0, $pid = 0, $datum = ""
+	For $z In $zellen
+		Local $m = StringRegExp(StringStripWS($z, 3), "^(\d{1,9}) (\d{1,2}\.\d{1,2}\.\d{4})$", 1)
+		If @error Then ContinueLoop
+		$k += 1
+		If $k = $n Then
+			$pid = Int($m[0])
+			$datum = $m[1]
+			ExitLoop
+		EndIf
+	Next
+	If $pid = 0 Then Return Meldung("Diese Zeile hat kein " & $n & ". Beispiel (" & $k & " vorhanden)")
+	Local $ziel = DatumEingabe($datum)
+	If $ziel = "" Then Return Meldung("Datum nicht verstanden: " & $datum)
+	Local $hWnd = WinGetHandle($MOFenster)
+	If @error Then Return MOStarten()
+	If MOOffenePatId($hWnd) <> $pid Then
+		HinweisStehend("Beispiel " & $n & ": Patient " & $pid & " wird in Medical Office ge" & ChrW(246) & "ffnet ...")
+		If Not MOOeffnen($pid) Then Return False
+		; offen, wenn das Erinnerungsfenster die Nummer zeigt oder die Personalien zu der Nummer passen
+		Local $nach, $vor, $geb, $n2, $v2, $g2, $ok = False
+		If Not MOPatDatenNr($pid, $nach, $vor, $geb) Then $nach = ""
+		$t = TimerInit()
+		While TimerDiff($t) < 20000
+			Sleep(400)
+			If MOOffenePatId($hWnd) = $pid Then
+				$ok = True
+				ExitLoop
+			EndIf
+			If $nach <> "" And PersonalienLesen($hWnd, $n2, $v2, $g2) And $n2 = $nach And $v2 = $vor And $g2 = $geb Then
+				$ok = True
+				ExitLoop
+			EndIf
+		WEnd
+		ToolTip("")
+		If Not $ok Then Return Meldung("Patient " & $pid & " ist in Medical Office nicht ge" & ChrW(246) & "ffnet")
+		Sleep(500)
+	EndIf
+	WinActivate($hWnd)
+	WinWaitActive($hWnd, "", 2)
+	If Not Reiter("Kartei") Then Return False
+	Local $hGrid = 0
+	$t = TimerInit()
+	While TimerDiff($t) < 5000
+		$hGrid = KarteiListe($hWnd)
+		If $hGrid Then ExitLoop
+		Sleep(200)
+	WEnd
+	If Not $hGrid Then Return Meldung("Keine Karteikarte sichtbar")
+	$gKarteiDatum = $datum
+	Return KarteiDatumZu($hWnd, $hGrid, $ziel)
+EndFunc
+
 ; 6.12.26: Strg+Alt+J: Menue an der Maus mit allen Zielen fuer den Patienten, jedes mit seinem Buchstaben (Tippen oder
 ; Klick waehlt, Esc schliesst). $quelle: "MO" (Zentrale), "Tages" (Tagesuebersicht, Patient der markierten Zeile),
 ; "Fremd" (FreeCommander/Explorer) bzw. "Link" (Laufzettel, Listen von Dateilese) mit $pid, $nach, $vor, $geb.
@@ -9143,6 +9235,12 @@ Func KarteiDatum()
 	Local $ziel = DatumEingabe($ein)
 	If $ziel = "" Then Return Meldung("Datum nicht verstanden: " & $ein)
 	$gKarteiDatum = $ein
+	Return KarteiDatumZu($hWnd, $hGrid, $ziel)
+EndFunc
+
+; 13.12.26: blaettert die Karteikarte $hGrid zum Datum $ziel (JJJJMMTT) und klickt die Zeile an (Rest von KarteiDatum,
+; auch fuer BeispielSprung)
+Func KarteiDatumZu($hWnd, $hGrid, $ziel)
 	Local $zielText = DatumText($ziel)
 	$gTypPatNr = 0
 	WinActivate($hWnd)
