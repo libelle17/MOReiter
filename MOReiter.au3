@@ -7441,21 +7441,31 @@ EndFunc
 ; nimmt die $n-te Zelle der Form "<Pat_id> TT.MM.JJJJ", oeffnet den Patienten in Medical Office (oeffnemo:), wartet,
 ; bis er offen ist, waehlt die Kartei und blaettert zum Datum (wie Strg+Umsch+G). Die Zwischenablage bleibt erhalten.
 Func BeispielSprung($n)
+	; 13.12.26: Alt allein losgelassen sprange sonst in die Menueleiste von Calc/Excel, Umsch+Leertaste und Strg+C kaemen
+	; dort an ("Zeile der Tabelle nicht kopiert")
+	AltMaskieren()
 	If Not ModifierLos() Then Return Meldung("Alt bitte loslassen")
-	Local $alt = ClipGet()
-	ClipPut("")
+	Local $hTab = _WinAPI_GetForegroundWindow()
+	If Not BeispielFenster() Then Return Meldung("Tabelle ist nicht mehr vorn")
+	Local $alt = ClipGet(), $merk = "<MOReiter " & Random(100000, 999999, 1) & ">", $zeile = "", $t
+	ClipPut($merk)
+	Send("{ESC}") ; falls Alt doch schon losgelassen war und die Menueleiste den Fokus hat
+	Sleep(100)
 	Send("+{SPACE}")
-	Sleep(150)
-	Send("^c")
-	Local $t = TimerInit(), $zeile = ""
-	While TimerDiff($t) < 2000
-		$zeile = ClipGet()
-		If $zeile <> "" Then ExitLoop
-		Sleep(50)
-	WEnd
+	Sleep(200)
+	For $v = 1 To 3
+		WinActivate($hTab)
+		Send("^c")
+		$t = TimerInit()
+		Do
+			Sleep(50)
+			$zeile = ClipGet()
+			If Not @error And $zeile <> $merk Then ExitLoop 2
+		Until TimerDiff($t) > 1000 * $v
+	Next
 	Send("{ESC}") ; Laufrahmen der Kopie weg
 	ClipPut($alt)
-	If $zeile = "" Then Return Meldung("Zeile der Tabelle nicht kopiert")
+	If $zeile = "" Or $zeile == $merk Then Return Meldung("Zeile der Tabelle nicht kopiert")
 	Local $zellen = StringSplit(StringRegExpReplace($zeile, "[\r\n]+$", ""), @TAB, 2), $k = 0, $pid = 0, $datum = ""
 	For $z In $zellen
 		Local $m = StringRegExp(StringStripWS($z, 3), "^(\d{1,9}) (\d{1,2}\.\d{1,2}\.\d{4})$", 1)
