@@ -38,6 +38,8 @@
 ;                              erledigt abhaken und die nachrueckende Zeile markieren
 ;            Strg+Umsch+G      ([Aufrufe] Strg+Umsch+G=Datum) Karteikarte: fragt ein Datum ab, blaettert zur
 ;                              ersten Zeile ab diesem Tag (Datumsspalte per Texterkennung) und klickt sie an
+;                              (13.12.26: zuerst schnell ueber das Suchfeld: Filter TT.MM.JJ, Zeile des Tages markieren,
+;                              Filter mit dem Kreuz leeren; [Karteikarte] Filter=0 schaltet das ab)
 ;            Strg+Umsch+F      ([Aufrufe] Strg+Umsch+F=Typ) Karteikarte: fragt ein Typ-Kuerzel ab und springt zum
 ;                              naechstaelteren Eintrag dieses Typs (Datenbank, Spalte "Typ" per Texterkennung)
 ;            Strg+P, Strg+Umsch+P, Strg+A, Strg+I, Strg+O (alle [Aufrufe] mit {pat} oder Portal:) auch in der Tagesuebersicht, mit
@@ -54,7 +56,8 @@
 ;                              (Vorgabe "Rechtschreibung") enthaelt: 1. ... 10. Beispiel der Zeile in Medical Office zeigen.
 ;                              Beispiele = Zellen "<Pat_id> TT.MM.JJJJ" (von links gezaehlt); MOReiter kopiert die Zeile
 ;                              (Umsch+Leertaste, Strg+C), oeffnet den Patienten (oeffnemo:), waehlt die Kartei und
-;                              blaettert wie Strg+Umsch+G zum Datum
+;                              filtert die Karteikarte nach dem Wort der ersten Spalte, markiert die Zeile vom Datum und
+;                              leert den Filter wieder (sonst wie Strg+Umsch+G)
 ;            Alt+G             ("gehe zu") im Hauptfenster von Medical Office: Cursor in das Suchfeld oben in der
 ;                              Kopfleiste, alter Inhalt markiert; Patientennummer, Geburtsdatum oder Name tippen,
 ;                              Enter (schneller als F4 "Patient auswaehlen")
@@ -384,6 +387,7 @@ Global $gMeldung = ""
 Global $gKarteiDatum = "", $gOcrPid = 0, $gOcrPuffer = ""
 ; Strg+Umsch+F: zuletzt gesuchter Typ, Kuerzel -> Eintragsarten aus mosystem (einmal je Lauf), Datumssuche nur zum
 ; Merken der Stelle statt Klick und deren Ergebnis
+Global $gZeileDatum = "" ; 13.12.26: Datum der zuletzt angeklickten Karteizeile (KarteiZeileKlicken)
 Global $gKarteiTyp = "", $gTypArten = 0, $gNurSuchen = False, $gTrefferY = 0, $gTrefferDatum = ""
 ; Strg+Umsch+F: Richtung der letzten Suche (1 = abwaerts) und wann; Datenbank-Ergebnis der letzten zwei Minuten
 Global $gTypPatNr = 0, $gTypCacheNr = 0, $gSucheLaeuft = False, $gSucheAbbruch = False, $gTypArt = "", $gVScroll = -1, $gTypLetztY = -999, $gTypRichtung = -1, $gTypZeit = 0, $gTypCache = 0, $gTypCacheSchluessel = "", $gTypCacheZeit = 0
@@ -7516,7 +7520,10 @@ Func BeispielSprung($n)
 	WEnd
 	If Not $hGrid Then Return Meldung("Keine Karteikarte sichtbar")
 	$gKarteiDatum = $datum
-	Return KarteiDatumZu($hWnd, $hGrid, $ziel)
+	; 13.12.26: nach dem falsch geschriebenen Wort (erste Spalte) filtern, darin die Zeile vom Beispieltag
+	Local $wort = StringStripWS($zellen[0], 3)
+	If StringLen($wort) < 3 Then $wort = ""
+	Return KarteiDatumZu($hWnd, $hGrid, $ziel, $wort)
 EndFunc
 
 ; 6.12.26: Strg+Alt+J: Menue an der Maus mit allen Zielen fuer den Patienten, jedes mit seinem Buchstaben (Tippen oder
@@ -9248,9 +9255,68 @@ Func KarteiDatum()
 	Return KarteiDatumZu($hWnd, $hGrid, $ziel)
 EndFunc
 
+; 13.12.26: Suchfeld ("Suchtext", TmoSearchEdit) der Karteikarte $hGrid: das sichtbare, das ueber der Liste liegt und sie
+; waagrecht ueberlappt (jede Anwenderansicht hat ihr eigenes); 0 ohne
+Func KarteiSuchfeld($hWnd, $hGrid)
+	Local $liste = _WinAPI_EnumChildWindows($hWnd, True)
+	If Not IsArray($liste) Then Return 0
+	Local $g = WinGetPos($hGrid)
+	If @error Then Return 0
+	Local $best = 0, $bestAbst = 1000000
+	For $i = 1 To $liste[0][0]
+		If $liste[$i][1] <> "TmoSearchEdit" Or Not _WinAPI_IsWindowVisible($liste[$i][0]) Then ContinueLoop
+		Local $p = WinGetPos($liste[$i][0])
+		If @error Or $p[0] + $p[2] < $g[0] Or $p[0] > $g[0] + $g[2] Then ContinueLoop
+		Local $abst = Abs($g[1] - ($p[1] + $p[3]))
+		If $abst < $bestAbst Then
+			$best = $liste[$i][0]
+			$bestAbst = $abst
+		EndIf
+	Next
+	Return $best
+EndFunc
+
+; 13.12.26: Kreuz rechts im Suchfeld $hSuch anklicken (leert den Filter), wenn ein Text darin steht
+Func KarteiSuchfeldLeeren($hWnd, $hSuch)
+	Local $hEdit = _WinAPI_GetWindow($hSuch, 5) ; GW_CHILD
+	If Not $hEdit Or ControlGetText($hWnd, "", $hEdit) = "" Then Return
+	Local $p = WinGetPos($hSuch), $q = WinGetPos($hEdit)
+	If Not IsArray($p) Or Not IsArray($q) Or $p[2] - $q[2] < 8 Then Return
+	ControlClick($hWnd, "", $hSuch, "left", 1, $p[2] - Int(($p[2] - $q[2]) / 2), Int($p[3] / 2))
+EndFunc
+
+; 13.12.26: schneller Weg zum Datum $ziel: Karteikarte nach $filter filtern (Suchfeld; Datum "TT.MM.JJ" oder ein Wort),
+; in der kurzen Liste die Zeile vom $ziel suchen und anklicken, Filter mit dem Kreuz wieder leeren (Medical Office
+; behaelt die markierte Zeile). Rueckgabe "" = erledigt, sonst Grund (dann blaettert der Aufrufer wie bisher)
+Func KarteiFilterSuchen($hWnd, $hGrid, $filter, $ziel, $zielText)
+	Local $hSuch = KarteiSuchfeld($hWnd, $hGrid)
+	If Not $hSuch Then Return "kein Suchfeld"
+	Local $hEdit = _WinAPI_GetWindow($hSuch, 5)
+	If Not $hEdit Then Return "kein Suchfeld"
+	Local $vorher = KarteiRuhig($hGrid)
+	ControlFocus($hWnd, "", $hEdit)
+	Send("^a")
+	Send($filter, 1)
+	Sleep(Int(Einst("Karteikarte", "FilterWarten", "400")))
+	KarteiRuhig($hGrid)
+	Local $seite, $erg = "nicht gefunden"
+	KarteiSeite($hGrid, $seite)
+	If Not @error And UBound($seite) > 0 Then
+		$gZeileDatum = ""
+		$erg = KarteiDatumSuchen($hWnd, $hGrid, $ziel, $zielText)
+		If $erg = "" And $gZeileDatum <> $ziel Then $erg = "nicht gefunden"
+	EndIf
+	KarteiSuchfeldLeeren($hWnd, $hSuch)
+	KarteiRuhig($hGrid)
+	ControlFocus($hWnd, "", $hGrid)
+	If $gAufrufProtokoll Then Protokoll("Filter """ & $filter & """: " & (($erg = "") ? "gefunden" : $erg))
+	Return $erg
+EndFunc
+
 ; 13.12.26: blaettert die Karteikarte $hGrid zum Datum $ziel (JJJJMMTT) und klickt die Zeile an (Rest von KarteiDatum,
-; auch fuer BeispielSprung)
-Func KarteiDatumZu($hWnd, $hGrid, $ziel)
+; auch fuer BeispielSprung). Zuerst ueber das Suchfeld: gefiltert nach $filter (Vorgabe das Datum als TT.MM.JJ;
+; [Karteikarte] Filter=0 schaltet das ab), erst wenn das nichts findet, Blaettern mit Texterkennung
+Func KarteiDatumZu($hWnd, $hGrid, $ziel, $filter = "")
 	Local $zielText = DatumText($ziel)
 	$gTypPatNr = 0
 	WinActivate($hWnd)
@@ -9264,7 +9330,12 @@ Func KarteiDatumZu($hWnd, $hGrid, $ziel)
 	EndIf
 	$gSucheAbbruch = False
 	$gSucheLaeuft = True
-	Local $erg = KarteiDatumSuchen($hWnd, $hGrid, $ziel, $zielText)
+	Local $erg = "aus"
+	If Einst("Karteikarte", "Filter", "1") = "1" Then
+		If $filter = "" Then $filter = StringMid($ziel, 7, 2) & "." & StringMid($ziel, 5, 2) & "." & StringMid($ziel, 3, 2)
+		$erg = KarteiFilterSuchen($hWnd, $hGrid, $filter, $ziel, $zielText)
+	EndIf
+	If $erg <> "" Then $erg = KarteiDatumSuchen($hWnd, $hGrid, $ziel, $zielText)
 	$gSucheLaeuft = False
 	OcrSpaeterBeenden()
 	ToolTip("")
@@ -9364,6 +9435,7 @@ Func KarteiZeileKlicken($hWnd, $hGrid, $y, $datum, $ziel, $zielText, $davor = Fa
 	Local $g = WinGetPos($hGrid)
 	If @error Then Return "Karteikarte nicht sichtbar"
 	If Not KarteiKlick($hWnd, $g[0] + 20, $y) Then Return $gMeldung
+	$gZeileDatum = $datum ; 13.12.26: fuer KarteiFilterSuchen
 	If $datum = $ziel Then
 		Hinweis($zielText)
 	ElseIf $davor Then
