@@ -13232,6 +13232,8 @@ EndFunc
 ; weiter tippen, vorher eine Leertaste (verbraucht eine wartende Totaste); nach dem ersten Enter muss im Feld der
 ; Patientenauswahl genau die Nummer stehen, sonst wird sie geschlossen und kein zweites Enter gedrueckt. Eine offene
 ; Patientenauswahl wird auch vorher und, wenn sie nach dem zweiten Enter stehen bleibt, danach geschlossen.
+; 13.12.26: Ursache war der Suchverlauf von MO (siehe MOAuswahlPatWaehlen); erscheint die Patientenauswahl, wird dort
+; die Nummer bei Bedarf neu getippt und genau die Zeile mit Nr. $pid gewaehlt statt geschlossen bzw. blind Enter.
 Func MOPatientOeffnen($hMO, $pid)
 	$pid = String(Int($pid))
 	If Not WinExists($hMO) Then Return "MO-Hauptfenster nicht gefunden"
@@ -13269,14 +13271,16 @@ Func MOPatientOeffnen($hMO, $pid)
 	WEnd
 	If $hAusw Then
 		Sleep(200)
-		If ControlGetText($hAusw, "", "[CLASS:TAlnumEdit; INSTANCE:1]") <> $pid Then
-			Local $falsch = MOPatAuswahlSchliessen("bei Pat. " & $pid)
-			Return "Patientenauswahl sucht nach '" & $falsch & "' statt '" & $pid & "', geschlossen"
+		; 13.12.26: nicht mehr blind Enter (waehlte die erste Zeile), sondern genau die Zeile mit Nr. $pid
+		Local $fehlerA = MOAuswahlPatWaehlen($hAusw, $pid)
+		If $fehlerA <> "" Then
+			MOPatAuswahlSchliessen("bei Pat. " & $pid)
+			Return "Patientenauswahl: " & $fehlerA & ", geschlossen"
 		EndIf
 	Else
 		Sleep(200)
+		Send("{ENTER}")
 	EndIf
-	Send("{ENTER}")
 	; bleibt die Patientenauswahl offen (keine oder mehrere Treffer), ist der Patient nicht geoeffnet: schliessen
 	$t = TimerInit()
 	While TimerDiff($t) < 3000
@@ -13286,6 +13290,70 @@ Func MOPatientOeffnen($hMO, $pid)
 	WEnd
 	Local $inhalt = MOPatAuswahlSchliessen("nach Enter bei Pat. " & $pid)
 	If @extended > 0 Then Return "Patientenauswahl mit '" & $inhalt & "' blieb offen, geschlossen"
+	Return ""
+EndFunc
+
+; 13.12.26: waehlt in der offenen Patientenauswahl von Medical Office ($h, Klasse TPatauswahlForm) genau den Patienten
+; $pid. Anlass: MO ergaenzte die im Kopf-Suchfeld getippte Nummer aus seinem Suchverlauf (dort stand "`<Nummer>"; betroffen
+; waren diese Nummer und eine, mit der sie beginnt, also Nummern, mit denen der Verlaufseintrag nach dem Akzentzeichen
+; beginnt), oeffnete die Auswahl mit
+; diesem Begriff und 0 Treffern, und jeder stuendliche Briefversand scheiterte mit Code 10. Daher: steht im Suchfeld der
+; Auswahl nicht genau $pid, wird die Nummer dort neu getippt (MO sucht beim Tippen); dann wird die Zeile gesucht, deren
+; Spalte "Nr." genau $pid ist, markiert und mit Enter in der Liste uebernommen (Enter im Suchfeld der Auswahl uebernimmt
+; nicht). Ohne eine solche Zeile wird nichts gewaehlt. Ob danach wirklich $pid offen ist, prueft der Aufrufer.
+; Rueckgabe "" oder der Grund. Aufruf in: MOPatientOeffnen
+Func MOAuswahlPatWaehlen($h, $pid)
+	Local $hE = ControlGetHandle($h, "", "[CLASS:TAlnumEdit; INSTANCE:1]")
+	Local $hL = ControlGetHandle($h, "", "[CLASS:TMOListView; INSTANCE:1]")
+	If Not $hE Or Not $hL Then Return "Suchfeld oder Liste nicht gefunden"
+	Local $alt = ControlGetText($h, "", $hE)
+	If $alt <> $pid Then
+		If Not StringRegExp($alt, "^[0-9`" & ChrW(180) & "^ ]*$") Then $alt = "<" & StringLen($alt) & " Zeichen>"
+		BriefLog("Auto: Patientenauswahl sucht nach '" & $alt & "' statt '" & $pid & "', Nummer wird dort neu getippt")
+		WinActivate($h)
+		If Not WinWaitActive($h, "", 2) Then Return "Patientenauswahl laesst sich nicht aktivieren"
+		ControlFocus($h, "", $hE)
+		Sleep(100)
+		; wie im Kopf-Suchfeld: Leertaste verbraucht eine wartende Totaste, dann alles markieren und ueberschreiben
+		Send("{SPACE}")
+		Sleep(50)
+		DllCall("user32.dll", "lresult", "SendMessageW", "hwnd", $hE, "uint", 0xB1, "wparam", 0, "lparam", -1) ; EM_SETSEL: alles
+		Sleep(50)
+		Send($pid, 1)
+	EndIf
+	; Spalte "Nr." ueber die Spaltenkoepfe (bisher Spalte 1)
+	Local $hH = _GUICtrlListView_GetHeader($hL), $sp = 1
+	For $c = 0 To _GUICtrlHeader_GetItemCount($hH) - 1
+		If _GUICtrlHeader_GetItemText($hH, $c) = "Nr." Then
+			$sp = $c
+			ExitLoop
+		EndIf
+	Next
+	Local $zeile = -1, $t = TimerInit()
+	While TimerDiff($t) < 4000
+		Sleep(100)
+		If ControlGetText($h, "", $hE) <> $pid Then ContinueLoop
+		$zeile = -1
+		For $r = 0 To _GUICtrlListView_GetItemCount($hL) - 1
+			If _GUICtrlListView_GetItemText($hL, $r, $sp) == $pid Then
+				$zeile = $r
+				ExitLoop
+			EndIf
+		Next
+		; die Liste muss stehen: dieselbe Zeile auch nach einer Pause noch mit $pid
+		If $zeile >= 0 Then
+			Sleep(300)
+			If _GUICtrlListView_GetItemText($hL, $zeile, $sp) == $pid Then ExitLoop
+			$zeile = -1
+		EndIf
+	WEnd
+	If ControlGetText($h, "", $hE) <> $pid Then Return "im Suchfeld der Auswahl steht nicht genau '" & $pid & "'"
+	If $zeile < 0 Then Return "keine Zeile mit Nr. " & $pid & " (" & _GUICtrlListView_GetItemCount($hL) & " Treffer)"
+	_GUICtrlListView_SetItemSelected($hL, $zeile, True, True)
+	ControlFocus($h, "", $hL)
+	Sleep(200)
+	If _GUICtrlListView_GetSelectedIndices($hL) <> String($zeile) Or Not WinActive($h) Then Return "Zeile mit Nr. " & $pid & " nicht markiert"
+	Send("{ENTER}")
 	Return ""
 EndFunc
 
