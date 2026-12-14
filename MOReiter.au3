@@ -11972,7 +11972,19 @@ EndFunc
 
 ; startet die Zentrale, falls medoff.exe noch gar nicht laeuft (sonst ist z.B. nur der Login offen)
 ; liefert immer False, weil der Reiter erst nach dem Anmelden gewaehlt werden kann
+; 15.12.26: ist ein Kennwort hinterlegt (MOReiter.exe Kennwort), MO wie "MOReiter.exe MOBereit" starten und anmelden, und
+; zwar in einem eigenen Prozess (dauert bis zu einigen Minuten, der residente MOReiter bliebe sonst so lange stehen);
+; die Taste danach noch einmal druecken. Ohne Kennwort wie bisher: nur starten bzw. melden
 Func MOStarten()
+	If KennwortLesen() <> "" Then
+		; nicht mehrfach, solange ein Start noch laeuft (MOBereit wartet bis zu [MOStart] StartSek= 240 s)
+		Static $tLetzt = 0
+		If $tLetzt And TimerDiff($tLetzt) < 240000 Then Return Meldung("Medical Office wird schon gestartet und angemeldet, bitte warten")
+		$tLetzt = TimerInit()
+		Run('"' & @AutoItExe & '"' & (@Compiled ? "" : ' "' & @ScriptFullPath & '"') & " MOBereit")
+		If @error Then Return Meldung("MOReiter MOBereit nicht gestartet")
+		Return Meldung("Medical Office wird gestartet und angemeldet, danach bitte noch einmal")
+	EndIf
 	If ProcessExists("medoff.exe") Then Return Meldung("Medical Office nicht angemeldet")
 	Local $pfad, $pfade[4] = ["C:\medoff\medoff.exe", "C:\INDAMED\medoff.exe", "D:\medoff\medoff.exe", "D:\INDAMED\medoff.exe"]
 	For $pfad In $pfade

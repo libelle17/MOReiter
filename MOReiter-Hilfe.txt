@@ -496,6 +496,9 @@ MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([
                                angemeldet. Exitcode 0 = bereit
 MOReiter.exe Kennwort          Anmeldekennwort für Medical Office hinterlegen (verschlüsselt, nur für diesen
                                Windows-Benutzer auf diesem PC lesbar; leer = löschen)
+                               Ist es hinterlegt, startet MOReiter Medical Office auch bei den Tastenkürzeln
+                               mit Anmeldung, wenn es nicht läuft (danach die Taste noch einmal), ebenso Dateilese
+                               beim Aufruf eines Patienten (Liste der Laborwerte, Laufzettel)
 Ohne Parameter bleibt MOReiter mit den Tastenkürzeln im Hintergrund.
 
 
