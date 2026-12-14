@@ -3619,7 +3619,7 @@ EndFunc
 ; Strg[+Umsch]+Buchstabe aus [Aufrufe]: Programm mit den Daten des geoeffneten Patienten starten
 Func Aufruf($i)
 	If $i < 0 Or $i >= UBound($gAufrufe) Then Return False
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error Then Return MOStarten()
 	Local $befehl = $gAufrufe[$i][3]
 	; Strg+Z=Zucker: alle Portale bzw. Programme nach den Zucker-Markierungen des Patienten
@@ -3633,7 +3633,7 @@ EndFunc
 
 ; fuehrt einen Befehl aus [Aufrufe] bzw. [Zucker] aus: "Portal:Abschnitt" oder eine Befehlszeile mit {pat}
 Func AufrufBefehl($name, $befehl)
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	; Portal im Firefox mit eigenem Benutzerskript, z.B. Strg+L=Portal:LibreView
 	If StringLeft($befehl, 7) = "Portal:" Then Return Portal(StringStripWS(StringTrimLeft($befehl, 7), 3))
@@ -3708,7 +3708,7 @@ EndFunc
 ; "Libre Lesegeraet"), dessen Befehl ausfuehren: Portal:Abschnitt, eine Befehlszeile oder eine Taste aus
 ; [Aufrufe] wie Strg+S; mehrere nacheinander, jeden Befehl nur einmal
 Func Zucker()
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg bitte loslassen")
 	Local $nach, $vor, $geb
@@ -3799,7 +3799,7 @@ EndFunc
 ; Ohne Treffer beim Geburtsdatum wird nach dem Nachnamen gefiltert; den richtigen Patienten anklicken und nochmal
 ; Strg+S (auch in der Patientenliste): dann wird ihm das Geburtsdatum eingetragen, wenn der Name passt und es fehlt
 Func SmartPix()
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg bitte loslassen")
 	Local $nach, $vor, $geb
@@ -6947,7 +6947,7 @@ EndFunc
 ; ExpAufruf.exe startet, aber ohne die turbcust.gdt; die Patientennummer kommt aus dem Erinnerung-Fenster von MO
 ; (MOOffenePatId), sonst aus der Datenbank; in der Tagesuebersicht die des Patienten der markierten Zeile)
 Func Explorer()
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg und Alt bitte loslassen")
 	Local $pid = 0
@@ -7487,7 +7487,7 @@ Func BeispielSprung($n)
 	If $pid = 0 Then Return Meldung("Diese Zeile hat kein " & $n & ". Beispiel (" & $k & " vorhanden)")
 	Local $ziel = DatumEingabe($datum)
 	If $ziel = "" Then Return Meldung("Datum nicht verstanden: " & $datum)
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	If MOOffenePatId($hWnd) <> $pid Then
 		HinweisStehend("Beispiel " & $n & ": Patient " & $pid & " wird in Medical Office ge" & ChrW(246) & "ffnet ...")
@@ -7631,7 +7631,7 @@ Func Portal($s)
 	Local $portal = Einst($s, "Url", "")
 	If $portal = "" Then Return Meldung($s & " nicht eingerichtet ([" & $s & "] Url= in der INI, siehe Hilfe)")
 	$gPortalPid = $gLinkPid
-	Local $hMO = WinGetHandle($MOFenster)
+	Local $hMO = MOZentrale()
 	If @error And Not ($gLink Or $gFremd) Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg und Alt bitte loslassen")
 	Local $nach, $vor, $geb
@@ -9138,7 +9138,7 @@ EndFunc
 ; losgelassen gemeldet sind, damit nicht Strg+Alt+F6 ankommt.
 Func Termine()
 	Local $hVorher = _WinAPI_GetForegroundWindow()
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	ModifierAus()
 	If $hVorher <> $hWnd Then
@@ -9244,7 +9244,7 @@ EndFunc
 ; halbierten zurueck, bis das Datum im Bild ist oder zwischen zwei benachbarten Seiten liegt.
 ; [Karteikarte] ZeitAb, TypAb, TypBis = Spaltengrenzen in Pixeln vom linken Rand der Liste (s. KarteiZeilen)
 Func KarteiDatum()
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg und Umschalt bitte loslassen")
 	Local $hGrid = KarteiListe($hWnd)
@@ -9529,7 +9529,7 @@ EndFunc
 ; [Karteikarte] TypBis = rechter Rand der Spalte "Typ" in Pixeln vom linken Rand der Liste,
 ; TypSeiten = hoechstens so viele Seiten ohne Datenbank
 Func KarteiTyp()
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	If Not ModifierLos() Then Return Meldung("Strg und Umschalt bitte loslassen")
 	Local $hGrid = KarteiListe($hWnd)
@@ -11476,7 +11476,7 @@ EndFunc
 ; Pfeil rechts neben der Patientensuche: der Knopf ganz rechts im Panel des Suchfelds
 ; (die Knoepfe sind TAdvSmoothButton ohne Text, daher Auswahl ueber die Lage)
 Func LetztePatienten()
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	Local $hKnopf = LetztePatKnopf($hWnd)
 	If Not $hKnopf Then Return Meldung("Pfeil neben der Patientensuche nicht gefunden")
@@ -11491,7 +11491,7 @@ EndFunc
 
 ; drei Striche links oben: der oberste, linkeste Knopf im Kopfbereich
 Func Menue()
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	Local $hKnopf = MenueKnopf($hWnd)
 	If Not $hKnopf Then Return Meldung("Menueknopf nicht gefunden")
@@ -11833,7 +11833,7 @@ EndFunc
 
 ; sucht Medical Office und die sichtbare Reiterleiste
 Func HolLeiste(ByRef $hWnd, ByRef $hCtrl)
-	$hWnd = WinGetHandle($MOFenster)
+	$hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	$hCtrl = ControlGetHandle($hWnd, "", Einst("Allgemein", "Control", $defCtrl))
 	If @error Or Not BitAND(WinGetState($hCtrl), 2) Then Return Meldung("Reiterleiste nicht sichtbar (Patient geoeffnet?)")
@@ -11955,7 +11955,7 @@ EndFunc
 
 ; merkt sich die aktuelle Mausposition relativ zur Reiterleiste
 Func Kalibrieren($name)
-	Local $hWnd = WinGetHandle($MOFenster)
+	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
 	Local $hCtrl = ControlGetHandle($hWnd, "", Einst("Allgemein", "Control", $defCtrl))
 	If @error Then Return Meldung("Reiterleiste nicht gefunden")
@@ -11972,6 +11972,19 @@ EndFunc
 
 ; startet die Zentrale, falls medoff.exe noch gar nicht laeuft (sonst ist z.B. nur der Login offen)
 ; liefert immer False, weil der Reiter erst nach dem Anmelden gewaehlt werden kann
+; 15.12.26: Hauptfenster von Medical Office wie WinGetHandle($MOFenster), aber @error, solange das Anmeldefenster
+; (TfrmMOLogin) offen ist: das Hauptfenster heisst dann schon "Medical Office" und wuerde sonst gefunden (die Aufrufer
+; gehen dann ueber MOStarten, das mit hinterlegtem Kennwort anmeldet)
+Func MOZentrale()
+	Local $l = WinList("[CLASS:TfrmMOLogin]")
+	For $i = 1 To $l[0][0]
+		If BitAND(WinGetState($l[$i][1]), 2) Then Return SetError(1, 0, 0)
+	Next
+	Local $h = WinGetHandle($MOFenster)
+	If @error Then Return SetError(1, 0, 0)
+	Return $h
+EndFunc
+
 ; 15.12.26: ist ein Kennwort hinterlegt (MOReiter.exe Kennwort), MO wie "MOReiter.exe MOBereit" starten und anmelden, und
 ; zwar in einem eigenen Prozess (dauert bis zu einigen Minuten, der residente MOReiter bliebe sonst so lange stehen);
 ; die Taste danach noch einmal druecken. Ohne Kennwort wie bisher: nur starten bzw. melden
