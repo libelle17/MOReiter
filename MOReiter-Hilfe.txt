@@ -485,7 +485,9 @@ MOReiter.exe Verkleinern       verkleinert diese Fenster sofort (Exitcode = Anza
 MOReiter.exe ePANachholen [ab] [max] [pid]
                                verschickte eArztbriefe ohne ePA-Upload hochladen: ab TT.MM.JJJJ (leer oder - =
                                Quartalsbeginn), nur Patienten mit aktiver Akte und gültiger Befugnis (laut medoff);
-                               je Patient Kartei mit Suchtext "eArztbrief", Zeile nach Datum und Uhrzeit, Hochladen,
+                               ohne Briefe, denen in 14 Tagen ([ePANachholen] SperrTage=) ein
+                               anderer eArztbrief vorausging; je Patient Kartei mit Suchtext "eArztbrief", Zeile nach
+                               Datum und Position am Tag, Hochladen,
                                Erfolg in medoff (epaaktenprot) geprüft; max = höchstens so viele Briefe (0 = nur
                                auflisten), pid = nur dieser Patient; Protokoll %APPDATA%\MOReiter\ePANachholen.log;
                                wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft

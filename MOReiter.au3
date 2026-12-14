@@ -12807,7 +12807,14 @@ Func EPANachholenAufruf($ab, $max, $pid)
 	If $abDatum = "" Then Return NachholLog("Datum '" & $ab & "' nicht lesbar (TT.MM.JJJJ)", 255)
 	Local $cn = DBVerbinden("medoff")
 	If @error Then Return NachholLog("medoff: " & $cn, 255)
-	Local $sql = "SELECT l.FPatnr, l.FSurogat, DATE_FORMAT(DATE_ADD('1890-01-01', INTERVAL l.FDatum DAY), '%Y%m%d'), l.FZeit" & _
+	Local $sperr = Int(Einst("ePANachholen", "SperrTage", "14"))
+	; 5. Spalte: frueherer verschickter eArztbrief an den Patienten in den $sperr Tagen davor (Karteizeile und Tag) oder NULL
+	Local $sql = "SELECT l.FPatnr, l.FSurogat, DATE_FORMAT(DATE_ADD('1890-01-01', INTERVAL l.FDatum DAY), '%Y%m%d'), l.FZeit, " & _
+			(($sperr > 0) ? "(SELECT CONCAT(e.FSurogat, ' vom ', DATE_FORMAT(DATE_ADD('1890-01-01', INTERVAL e.FDatum DAY), '%d.%m.%Y'))" & _
+			" FROM ltag e WHERE e.FPatnr=l.FPatnr AND e.FEintragsart=848 AND e.FText LIKE 'eArztbrief%'" & _
+			" AND e.FDatum BETWEEN l.FDatum-" & $sperr & " AND l.FDatum AND (e.FDatum<l.FDatum OR e.FZeit<l.FZeit OR" & _
+			" (e.FZeit=l.FZeit AND e.FSurogat<l.FSurogat)) AND EXISTS (SELECT 1 FROM d2dmail d WHERE d.FReferenznr=e.FSurogat" & _
+			" AND d.FTyp=232 AND d.FStatus IN (1,2,3)) ORDER BY e.FDatum DESC, e.FZeit DESC LIMIT 1)" : "NULL") & _
 			" FROM ltag l JOIN patstamm p ON p.FSurogat=l.FPatnr WHERE l.FEintragsart=848 AND l.FText LIKE 'eArztbrief%'" & _
 			" AND l.FDatum>=DATEDIFF('" & $abDatum & "','1890-01-01')" & (($pid > 0) ? " AND l.FPatnr=" & Int($pid) : "") & _
 			" AND EXISTS (SELECT 1 FROM d2dmail d WHERE d.FReferenznr=l.FSurogat AND d.FTyp=232 AND d.FStatus IN (1,2,3))" & _
@@ -12816,17 +12823,18 @@ Func EPANachholenAufruf($ab, $max, $pid)
 			" AND EXISTS (SELECT 1 FROM epaentitlements e WHERE e.Fversichertennr=p.FAktversichertennr AND e.Fvalidto>NOW()" & _
 			" AND e.Frevoketime IS NULL) ORDER BY l.FPatnr, l.FSurogat"
 	$gComFehler = ""
-	Local $rs = $cn.Execute($sql), $b[0][4]
+	Local $rs = $cn.Execute($sql), $b[0][5]
 	If $gComFehler <> "" Or Not IsObj($rs) Then
 		$cn.Close
 		Return NachholLog("medoff-Abfrage: " & $gComFehler, 255)
 	EndIf
 	While Not $rs.EOF
 		Local $n = UBound($b)
-		ReDim $b[$n + 1][4]
-		For $c = 0 To 3
+		ReDim $b[$n + 1][5]
+		For $c = 0 To 4
 			$b[$n][$c] = $rs.Fields($c).Value
 		Next
+		If IsKeyword($b[$n][4]) Then $b[$n][4] = ""
 		$rs.MoveNext
 	WEnd
 	$rs.Close
@@ -12835,7 +12843,8 @@ Func EPANachholenAufruf($ab, $max, $pid)
 			" Brief(e) ohne Upload mit aktiver Akte und Befugnis, hoechstens " & $max)
 	If $max <= 0 Then
 		For $i = 0 To UBound($b) - 1
-			NachholLog("  Pat. " & $b[$i][0] & ", Karteizeile " & $b[$i][1] & " vom " & DatumText($b[$i][2]) & " " & NachholZeit($b[$i][3]))
+			NachholLog("  Pat. " & $b[$i][0] & ", Karteizeile " & $b[$i][1] & " vom " & DatumText($b[$i][2]) & " " & NachholZeit($b[$i][3]) & _
+					(($b[$i][4] <> "") ? ": uebergangen, frueherer eArztbrief " & $b[$i][4] : ""))
 		Next
 		Return 0
 	EndIf
@@ -12849,6 +12858,12 @@ Func EPANachholenAufruf($ab, $max, $pid)
 		If $ok + $fehl >= $max Then ExitLoop
 		Local $p = Int($b[$i][0]), $lt = String($b[$i][1])
 		If $erledigt.Exists($lt) Then ContinueLoop
+		; 14.12.26: zweiter Brief kurz nach einem schon verschickten (sollte die Sperre im Briefversand verhindern): nicht in die ePA
+		If $b[$i][4] <> "" Then
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": uebergangen, frueherer eArztbrief " & $b[$i][4] & _
+					" (innerhalb [ePANachholen] SperrTage=" & $sperr & ")")
+			ContinueLoop
+		EndIf
 		If $p <> $altPid Then
 			If $altPid Then NachholSucheLeeren($hMO)
 			$altPid = $p
@@ -12915,7 +12930,10 @@ EndFunc
 Func NachholBrief($hMO, $p, $lt, $datum, $zeit, ByRef $b, ByRef $erledigt)
 	Local $hGrid = KarteiListe($hMO)
 	If Not $hGrid Then Return "Karteikarte nicht gefunden"
-	Local $hhmm = NachholZeit($zeit), $y = -1, $z, $gelesen = ""
+	Local $hhmm = NachholZeit($zeit), $y = -1, $z, $gelesen = "", $pos = 0, $anz = 0
+	; 14.12.26: Position des Briefs unter den Zeilen seines Tages, die das Suchfeld zeigt (die Texterkennung liest die
+	; Uhrzeit oft nicht, z.B. "21:00" als "21:m"); Zahl der Zeilen am Tag als Gegenprobe
+	If Not NachholTagPos($lt, $pos, $anz) Then Return "medoff nicht lesbar (Position am Tag)"
 	WinActivate($hMO)
 	ControlFocus($hMO, "", $hGrid)
 	TasteEinspeisen(0x23, False, True) ; Strg+Ende: juengste Eintraege
@@ -12924,10 +12942,21 @@ Func NachholBrief($hMO, $p, $lt, $datum, $zeit, ByRef $b, ByRef $erledigt)
 		KarteiZeilen($hGrid, $z)
 		If @error Then Return "Karteikarte nicht lesbar: " & $z
 		$gelesen = KarteiZeilenText($z)
+		Local $erste = -1, $n = 0
 		For $k = 0 To UBound($z) - 1
-			If $z[$k][1] = $hhmm And KarteiZeilenTag($z, $k) = $datum Then $y = $z[$k][3]
+			If KarteiZeilenTag($z, $k) <> $datum Then ContinueLoop
+			If $erste < 0 Then $erste = $k
+			$n += 1
 		Next
-		If $y >= 0 Then ExitLoop
+		; der Tag steht ganz im Bild: Zeilen nicht am oberen oder unteren Rand abgeschnitten und so viele wie in medoff
+		If $erste >= 0 And $z[$erste][0] = $datum Then
+			If $n <> $anz Then Return "am " & DatumText($datum) & " " & $n & " Zeile(n) im Bild, in medoff " & $anz & " (gelesen: " & $gelesen & ")"
+			Local $r = $erste + $pos - 1
+			; liest die Texterkennung die Uhrzeit doch, muss sie passen
+			If $z[$r][1] <> "" And $z[$r][1] <> $hhmm Then Return "Zeile " & $pos & " am " & DatumText($datum) & " hat " & $z[$r][1] & " statt " & $hhmm
+			$y = $z[$r][3]
+			ExitLoop
+		EndIf
 		Local $vor = KarteiRuhig($hGrid)
 		KarteiBlaettern($hGrid, -1, 1)
 		If KarteiRuhig($hGrid) = $vor Then ExitLoop
@@ -12964,6 +12993,28 @@ Func NachholBrief($hMO, $p, $lt, $datum, $zeit, ByRef $b, ByRef $erledigt)
 	If $andere <> "" Then NachholLog("  Pat. " & $p & ": hochgeladen auch Karteizeile(n)" & $andere)
 	If $erledigt.Exists($lt) Then Return ""
 	Return (($grund <> "") ? $grund : "kein Upload-Eintrag nach " & Int($max / 1000) & " s") & "; " & BVFehlerBild($hMO, $p, 1)
+EndFunc
+
+; 14.12.26: Position $pos (ab 1) der Karteizeile $lt unter den Zeilen ihres Tages beim selben Patienten, deren Text
+; [ePANachholen] Suchtext= (eArztbrief) enthaelt, nach Uhrzeit, und deren Zahl $anz; False, wenn medoff nicht lesbar
+Func NachholTagPos($lt, ByRef $pos, ByRef $anz)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return False
+	$gComFehler = ""
+	Local $such = StringReplace(Einst("ePANachholen", "Suchtext", "eArztbrief"), "'", "")
+	Local $rs = $cn.Execute("SELECT COUNT(*), SUM(o.FZeit<l.FZeit OR (o.FZeit=l.FZeit AND o.FSurogat<=l.FSurogat)) FROM ltag l" & _
+			" JOIN ltag o ON o.FPatnr=l.FPatnr AND o.FDatum=l.FDatum AND o.FText LIKE '%" & $such & "%' WHERE l.FSurogat=" & Number($lt))
+	Local $ok = False
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then
+			$anz = Int($rs.Fields(0).Value)
+			$pos = Int($rs.Fields(1).Value)
+			$ok = ($anz > 0 And $pos > 0)
+		EndIf
+		$rs.Close
+	EndIf
+	$cn.Close
+	Return $ok
 EndFunc
 
 ; 14.12.26: welche der Karteizeilen $liste ("a,b,c") haben einen Upload-Eintrag in epaaktenprot? "x,y" oder ""
