@@ -12853,7 +12853,8 @@ Func EPANachholenAufruf($ab, $max, $pid)
 	If _Singleton("Global\Briefversand", 1) = 0 Then Return NachholLog("Briefversand laeuft gerade, nicht gestartet", 255)
 	Local $fehler = OcrBereit()
 	If $fehler <> "" Then Return NachholLog("Texterkennung: " & $fehler, 255)
-	Local $ok = 0, $fehl = 0, $erledigt = ObjCreate("Scripting.Dictionary"), $altPid = 0, $patFehler = ""
+	Local $ok = 0, $fehl = 0, $erledigt = ObjCreate("Scripting.Dictionary"), $altPid = 0, $patFehler = "", $folge = 0
+	Local $abbruch = Int(Einst("ePANachholen", "AbbruchNach", "2"))
 	For $i = 0 To UBound($b) - 1
 		If $ok + $fehl >= $max Then ExitLoop
 		Local $p = Int($b[$i][0]), $lt = String($b[$i][1])
@@ -12873,10 +12874,17 @@ Func EPANachholenAufruf($ab, $max, $pid)
 		If $f = "" Then $f = NachholBrief($hMO, $p, $lt, $b[$i][2], $b[$i][3], $b, $erledigt)
 		If $f = "" Then
 			$ok += 1
+			$folge = 0
 			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": hochgeladen")
 		Else
 			$fehl += 1
 			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": NICHT hochgeladen: " & $f)
+			; 15.12.26: angeklickt, aber kein Upload: haengt die ePA-Anbindung von MO, nicht weiter probieren
+			If StringLeft($f, 20) = "kein Upload-Eintrag " Or StringInStr($f, "Anwenderansicht Kartei nicht aktiv") Then $folge += 1
+			If $abbruch > 0 And $folge >= $abbruch Then
+				NachholLog("Abbruch: " & $folge & "x hintereinander kein Upload (ePA in MO gestoert?), [ePANachholen] AbbruchNach=" & $abbruch)
+				ExitLoop
+			EndIf
 		EndIf
 		; Fehlermeldungen von MO zum Upload schliessen, sonst sperren sie MO
 		Local $tm = TimerInit(), $nMeld = 0
@@ -12898,6 +12906,15 @@ Func NachholPatient($hMO, $p)
 	If Not MetVorn($hMO) Then Return "Medical Office nicht vorn"
 	Local $f = BVPatientKartei($hMO, $p)
 	If $f <> "" Then Return $f
+	; 15.12.26: Reiter() klickt nur; haengt MO (z.B. "Dokumentenliste wird geladen" in der ePA-Ansicht), bliebe sonst die
+	; Ansicht ePA mit ihrem Krankenblatt offen und es wuerde dort gesucht
+	Local $hW, $hC, $t = TimerInit()
+	If Not HolLeiste($hW, $hC) Then Return "Reiterleiste nicht gefunden"
+	While Not ReiterAktiv("Kartei", $hW, $hC)
+		If TimerDiff($t) > 6000 Then Return "Anwenderansicht Kartei nicht aktiv (MO reagiert nicht?)"
+		If TimerDiff($t) > 3000 Then Reiter("Kartei")
+		Sleep(500)
+	WEnd
 	If BVVerdeckendeVerkleinern($hMO) Then
 		Sleep(500)
 		MetVorn($hMO)
