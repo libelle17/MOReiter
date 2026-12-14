@@ -482,6 +482,13 @@ MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>] [rtf=<Datei>]
                                Meldungen von MO mit nur einem Knopf "OK" (z.B. Fehler beim ePA-Upload) schließt der
                                Ablauf und MOBereit
 MOReiter.exe Verkleinern       verkleinert diese Fenster sofort (Exitcode = Anzahl)
+MOReiter.exe ePANachholen [ab] [max] [pid]
+                               verschickte eArztbriefe ohne ePA-Upload hochladen: ab TT.MM.JJJJ (leer oder - =
+                               Quartalsbeginn), nur Patienten mit aktiver Akte und gültiger Befugnis (laut medoff);
+                               je Patient Kartei mit Suchtext "eArztbrief", Zeile nach Datum und Uhrzeit, Hochladen,
+                               Erfolg in medoff (epaaktenprot) geprüft; max = höchstens so viele Briefe (0 = nur
+                               auflisten), pid = nur dieser Patient; Protokoll %APPDATA%\MOReiter\ePANachholen.log;
+                               wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft
 MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([MOStart] HaengtSek=, 90 s), wird es
                                beendet; läuft es nicht, wird es gestartet und mit dem hinterlegten Kennwort
                                angemeldet. Exitcode 0 = bereit

@@ -471,6 +471,9 @@ ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePATest" Then
 	Exit EPATestAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : "")
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAAnsicht" Then
 	Exit EPAAnsichtAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : @TempDir & "\epa_ansicht")
+; 14.12.26: verschickte eArztbriefe ohne ePA-Upload nachtraeglich hochladen (EPANachholenAufruf)
+ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "ePANachholen" Then
+	Exit EPANachholenAufruf(($CmdLine[0] > 1) ? $CmdLine[2] : "", ($CmdLine[0] > 2) ? Int($CmdLine[3]) : 9999, ($CmdLine[0] > 3) ? Int($CmdLine[4]) : 0)
 ; 11.12.26: Pruefaufruf: verdeckende Fenster wie "Patienteninfo" verkleinern (BVVerdeckendeVerkleinern), Exitcode = Anzahl
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Verkleinern" Then
 	Exit BVVerdeckendeVerkleinern(WinGetHandle($MOFenster))
@@ -12787,6 +12790,218 @@ Func BVVerdeckendesVerkleinern($h, ByRef $titel)
 	$st = WinGetState($h)
 	If BitAND($st, 2) And Not BitAND($st, 16) Then WinSetState($h, "", @SW_MINIMIZE)
 	Return 1
+EndFunc
+
+; 14.12.26: "MOReiter.exe ePANachholen [ab] [max] [pid]": verschickte eArztbriefe ohne Upload in die ePA nachtraeglich
+; hochladen. Auswahl in medoff: Karteizeile ltag 848 "eArztbrief..." ab dem Tag $ab (TT.MM.JJJJ; leer oder "-" = Beginn
+; des Quartals) mit KIM-Mail (d2dmail FTyp 232, FStatus 1-3), ohne Upload (kein epaaktenprot Ftyp 2 zur Karteizeile), und
+; der Patient hat eine aktive Akte (epaakteninfo Fstate 1) und eine gueltige Befugnis (epaentitlements Fvalidto > jetzt).
+; Je Patient: oeffnen, Kartei, verdeckende Fenster verkleinern, Karteikarte ueber das Suchfeld nach "eArztbrief" filtern
+; ([ePANachholen] Suchtext=); je Brief die Zeile mit Datum und Uhrzeit per Texterkennung suchen (von unten, hoechstens
+; [ePANachholen] Seiten=10 Seiten), anklicken, Hochladen (wie Strg+Alt+H), Erfolg in epaaktenprot pruefen (bis
+; [ePANachholen] PruefSek=60 s); danach Suchfeld leeren. $max = hoechstens so viele Briefe (0 = nur auflisten), $pid > 0 =
+; nur dieser Patient. Haelt die Sperre "Global\Briefversand" (der Briefversand wartet so lange). Protokoll
+; %APPDATA%\MOReiter\ePANachholen.log (nur Nummern). Exitcode = Zahl der nicht hochgeladenen Briefe, 255 = nicht gestartet
+Func EPANachholenAufruf($ab, $max, $pid)
+	Local $abDatum = NachholAb($ab)
+	If $abDatum = "" Then Return NachholLog("Datum '" & $ab & "' nicht lesbar (TT.MM.JJJJ)", 255)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return NachholLog("medoff: " & $cn, 255)
+	Local $sql = "SELECT l.FPatnr, l.FSurogat, DATE_FORMAT(DATE_ADD('1890-01-01', INTERVAL l.FDatum DAY), '%Y%m%d'), l.FZeit" & _
+			" FROM ltag l JOIN patstamm p ON p.FSurogat=l.FPatnr WHERE l.FEintragsart=848 AND l.FText LIKE 'eArztbrief%'" & _
+			" AND l.FDatum>=DATEDIFF('" & $abDatum & "','1890-01-01')" & (($pid > 0) ? " AND l.FPatnr=" & Int($pid) : "") & _
+			" AND EXISTS (SELECT 1 FROM d2dmail d WHERE d.FReferenznr=l.FSurogat AND d.FTyp=232 AND d.FStatus IN (1,2,3))" & _
+			" AND NOT EXISTS (SELECT 1 FROM epaaktenprot a WHERE a.Fltagsuro=l.FSurogat AND a.Ftyp=2)" & _
+			" AND EXISTS (SELECT 1 FROM epaakteninfo i WHERE i.Fversichertennr=p.FAktversichertennr AND i.Fstate=1)" & _
+			" AND EXISTS (SELECT 1 FROM epaentitlements e WHERE e.Fversichertennr=p.FAktversichertennr AND e.Fvalidto>NOW()" & _
+			" AND e.Frevoketime IS NULL) ORDER BY l.FPatnr, l.FSurogat"
+	$gComFehler = ""
+	Local $rs = $cn.Execute($sql), $b[0][4]
+	If $gComFehler <> "" Or Not IsObj($rs) Then
+		$cn.Close
+		Return NachholLog("medoff-Abfrage: " & $gComFehler, 255)
+	EndIf
+	While Not $rs.EOF
+		Local $n = UBound($b)
+		ReDim $b[$n + 1][4]
+		For $c = 0 To 3
+			$b[$n][$c] = $rs.Fields($c).Value
+		Next
+		$rs.MoveNext
+	WEnd
+	$rs.Close
+	$cn.Close
+	NachholLog("Start: ab " & $abDatum & (($pid > 0) ? ", Pat. " & $pid : "") & ", " & UBound($b) & _
+			" Brief(e) ohne Upload mit aktiver Akte und Befugnis, hoechstens " & $max)
+	If $max <= 0 Then
+		For $i = 0 To UBound($b) - 1
+			NachholLog("  Pat. " & $b[$i][0] & ", Karteizeile " & $b[$i][1] & " vom " & DatumText($b[$i][2]) & " " & NachholZeit($b[$i][3]))
+		Next
+		Return 0
+	EndIf
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Or Not $hMO Then Return NachholLog("Medical Office nicht gefunden", 255)
+	If _Singleton("Global\Briefversand", 1) = 0 Then Return NachholLog("Briefversand laeuft gerade, nicht gestartet", 255)
+	Local $fehler = OcrBereit()
+	If $fehler <> "" Then Return NachholLog("Texterkennung: " & $fehler, 255)
+	Local $ok = 0, $fehl = 0, $erledigt = ObjCreate("Scripting.Dictionary"), $altPid = 0, $patFehler = ""
+	For $i = 0 To UBound($b) - 1
+		If $ok + $fehl >= $max Then ExitLoop
+		Local $p = Int($b[$i][0]), $lt = String($b[$i][1])
+		If $erledigt.Exists($lt) Then ContinueLoop
+		If $p <> $altPid Then
+			If $altPid Then NachholSucheLeeren($hMO)
+			$altPid = $p
+			$patFehler = NachholPatient($hMO, $p)
+		EndIf
+		Local $f = $patFehler
+		If $f = "" Then $f = NachholBrief($hMO, $p, $lt, $b[$i][2], $b[$i][3], $b, $erledigt)
+		If $f = "" Then
+			$ok += 1
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": hochgeladen")
+		Else
+			$fehl += 1
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": NICHT hochgeladen: " & $f)
+		EndIf
+		; Fehlermeldungen von MO zum Upload schliessen, sonst sperren sie MO
+		Local $tm = TimerInit(), $nMeld = 0
+		While TimerDiff($tm) < 2000
+			$nMeld += MOMeldungenOK("bei ePANachholen Pat. " & $p)
+			Sleep(250)
+		WEnd
+		If $nMeld Then NachholLog("  " & $nMeld & " Meldung(en) von MO mit OK geschlossen")
+	Next
+	If $altPid Then NachholSucheLeeren($hMO)
+	OcrBeenden()
+	NachholLog("Ende: " & $ok & " hochgeladen, " & $fehl & " nicht hochgeladen")
+	Return $fehl
+EndFunc
+
+; 14.12.26: fuer EPANachholenAufruf: Patient $p oeffnen, Kartei, verdeckende Fenster verkleinern, Karteikarte ueber ihr
+; Suchfeld nach [ePANachholen] Suchtext= (eArztbrief) filtern; "" oder der Grund
+Func NachholPatient($hMO, $p)
+	If Not MetVorn($hMO) Then Return "Medical Office nicht vorn"
+	Local $f = BVPatientKartei($hMO, $p)
+	If $f <> "" Then Return $f
+	If BVVerdeckendeVerkleinern($hMO) Then
+		Sleep(500)
+		MetVorn($hMO)
+	EndIf
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $hSuch = KarteiSuchfeld($hMO, $hGrid)
+	Local $hEdit = $hSuch ? _WinAPI_GetWindow($hSuch, 5) : 0
+	If Not $hEdit Then Return "kein Suchfeld der Karteikarte"
+	ControlFocus($hMO, "", $hEdit)
+	Send("^a")
+	Send(Einst("ePANachholen", "Suchtext", "eArztbrief"), 1)
+	Sleep(Int(Einst("Karteikarte", "FilterWarten", "400")))
+	KarteiRuhig($hGrid)
+	Return ""
+EndFunc
+
+; 14.12.26: fuer EPANachholenAufruf: Suchfeld der Karteikarte wieder leeren
+Func NachholSucheLeeren($hMO)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return
+	Local $hSuch = KarteiSuchfeld($hMO, $hGrid)
+	If $hSuch Then KarteiSuchfeldLeeren($hMO, $hSuch)
+	KarteiRuhig($hGrid)
+EndFunc
+
+; 14.12.26: fuer EPANachholenAufruf: in der gefilterten Karteikarte die Zeile vom $datum (JJJJMMTT) um $zeit (Sekunden)
+; suchen, anklicken und hochladen; Erfolg nur, wenn epaaktenprot danach den Upload genau dieser Karteizeile $lt zeigt.
+; Wurde stattdessen ein anderer Brief der Liste $b hochgeladen, kommt er nach $erledigt. "" oder der Grund
+Func NachholBrief($hMO, $p, $lt, $datum, $zeit, ByRef $b, ByRef $erledigt)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $hhmm = NachholZeit($zeit), $y = -1, $z, $gelesen = ""
+	WinActivate($hMO)
+	ControlFocus($hMO, "", $hGrid)
+	TasteEinspeisen(0x23, False, True) ; Strg+Ende: juengste Eintraege
+	KarteiRuhig($hGrid)
+	For $s = 1 To Int(Einst("ePANachholen", "Seiten", "10"))
+		KarteiZeilen($hGrid, $z)
+		If @error Then Return "Karteikarte nicht lesbar: " & $z
+		$gelesen = KarteiZeilenText($z)
+		For $k = 0 To UBound($z) - 1
+			If $z[$k][1] = $hhmm And KarteiZeilenTag($z, $k) = $datum Then $y = $z[$k][3]
+		Next
+		If $y >= 0 Then ExitLoop
+		Local $vor = KarteiRuhig($hGrid)
+		KarteiBlaettern($hGrid, -1, 1)
+		If KarteiRuhig($hGrid) = $vor Then ExitLoop
+	Next
+	If $y < 0 Then Return "Zeile " & DatumText($datum) & " " & $hhmm & " nicht gefunden (zuletzt gelesen: " & $gelesen & ")"
+	Local $g = WinGetPos($hGrid)
+	If @error Then Return "Karteikarte nicht sichtbar"
+	If Not KarteiKlick($hMO, $g[0] + 20, $y) Then Return "Zeile nicht angeklickt: " & $gMeldung
+	Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+	Local $x, $yy, $grund = "", $st = HochladenStelle($hGrid, $x, $yy)
+	If $st = "" Then
+		$gMeldung = ""
+		If Not Hochladen() Then $grund = $gMeldung
+	ElseIf $st <> "Schon in der ePA (Pfeil ist schwarz)" Then
+		Return $st & "; " & BVFehlerBild($hMO, $p, 1)
+	EndIf
+	; Erfolg in medoff: Upload-Eintrag zu einer der Karteizeilen dieses Patienten
+	Local $liste = ""
+	For $i = 0 To UBound($b) - 1
+		If Int($b[$i][0]) = $p Then $liste &= "," & $b[$i][1]
+	Next
+	Local $t = TimerInit(), $max = Int(Einst("ePANachholen", "PruefSek", "60")) * 1000, $da = ""
+	Do
+		Sleep(2000)
+		$da = NachholHochgeladen(StringMid($liste, 2))
+		If StringInStr("," & $da & ",", "," & $lt & ",") Then ExitLoop
+	Until TimerDiff($t) >= $max
+	Local $andere = ""
+	For $w In StringSplit($da, ",", 2)
+		If $w = "" Then ContinueLoop
+		If Not $erledigt.Exists($w) Then $erledigt.Add($w, 1)
+		If $w <> $lt Then $andere &= " " & $w
+	Next
+	If $andere <> "" Then NachholLog("  Pat. " & $p & ": hochgeladen auch Karteizeile(n)" & $andere)
+	If $erledigt.Exists($lt) Then Return ""
+	Return (($grund <> "") ? $grund : "kein Upload-Eintrag nach " & Int($max / 1000) & " s") & "; " & BVFehlerBild($hMO, $p, 1)
+EndFunc
+
+; 14.12.26: welche der Karteizeilen $liste ("a,b,c") haben einen Upload-Eintrag in epaaktenprot? "x,y" oder ""
+Func NachholHochgeladen($liste)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return ""
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT DISTINCT Fltagsuro FROM epaaktenprot WHERE Ftyp=2 AND Fltagsuro IN (" & $liste & ")"), $erg = ""
+	If $gComFehler = "" And IsObj($rs) Then
+		While Not $rs.EOF
+			$erg &= "," & $rs.Fields(0).Value
+			$rs.MoveNext
+		WEnd
+		$rs.Close
+	EndIf
+	$cn.Close
+	Return StringMid($erg, 2)
+EndFunc
+
+; 14.12.26: Sekunden seit Mitternacht als HH:MM
+Func NachholZeit($s)
+	Return StringFormat("%02d:%02d", Int($s / 3600), Mod(Int($s / 60), 60))
+EndFunc
+
+; 14.12.26: Tag "TT.MM.JJJJ" als "JJJJ-MM-TT"; leer oder "-": Beginn des laufenden Quartals; "" bei Unlesbarem
+Func NachholAb($ab)
+	If $ab = "" Or $ab = "-" Then Return @YEAR & "-" & StringFormat("%02d", Int((@MON - 1) / 3) * 3 + 1) & "-01"
+	Local $m = StringRegExp($ab, "^(\d{1,2})\.(\d{1,2})\.(\d{4})$", 1)
+	If @error Then Return ""
+	Return $m[2] & "-" & StringFormat("%02d-%02d", Int($m[1]), Int($m[0]))
+EndFunc
+
+; 14.12.26: Zeile ins Protokoll %APPDATA%\MOReiter\ePANachholen.log (und auf die Konsole); gibt $rc zurueck
+Func NachholLog($txt, $rc = 0)
+	DirCreate(@AppDataDir & "\MOReiter")
+	FileWriteLine(@AppDataDir & "\MOReiter\ePANachholen.log", @YEAR & "-" & @MON & "-" & @MDAY & " " & @HOUR & ":" & @MIN & ":" & @SEC & "  " & $txt)
+	ConsoleWrite($txt & @CRLF)
+	Return $rc
 EndFunc
 
 ; 11.12.26: zur Fehlersuche, wenn die Briefzeile nicht hochgeladen wurde: Bildschirmfoto von MO nach
