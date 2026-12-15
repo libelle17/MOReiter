@@ -12901,8 +12901,9 @@ Func EPANachholenAufruf($ab, $max, $pid)
 			" AND EXISTS (SELECT 1 FROM d2dmail d WHERE d.FReferenznr=l.FSurogat AND d.FTyp=232 AND d.FStatus IN (1,2,3))" & _
 			" AND NOT EXISTS (SELECT 1 FROM epaaktenprot a WHERE a.Fltagsuro=l.FSurogat AND a.Ftyp=2)" & _
 			" AND NOT EXISTS (SELECT 1 FROM ltag x JOIN epaaktenprot a ON a.Fltagsuro=x.FSurogat AND a.Ftyp=2" & _
-			" WHERE x.FPatnr=l.FPatnr AND x.FEintragsart IN (50,52,151) AND x.FSurogat>l.FSurogat AND x.FDatum<=l.FDatum+14" & _
-			" AND x.FText LIKE '%Arztbrief vom%')" & _
+			" WHERE x.FPatnr=l.FPatnr AND x.FEintragsart IN (50,52,151) AND x.FSurogat>l.FSurogat AND x.FText LIKE '%Arztbrief vom%'" & _
+			" AND (x.FDatum<=l.FDatum+14 OR (x.FText LIKE '%(ePA)' AND x.FSurogat<(SELECT COALESCE(MIN(y.FSurogat), 9e18) FROM ltag y" & _
+			" WHERE y.FPatnr=l.FPatnr AND y.FEintragsart=848 AND y.FSurogat>l.FSurogat))))" & _
 			" AND EXISTS (SELECT 1 FROM epaakteninfo i WHERE i.Fversichertennr=p.FAktversichertennr AND i.Fstate=1)" & _
 			" AND EXISTS (SELECT 1 FROM epaentitlements e WHERE e.Fversichertennr=p.FAktversichertennr AND e.Fvalidto>NOW()" & _
 			" AND e.Frevoketime IS NULL) ORDER BY l.FPatnr, l.FSurogat"
@@ -12983,8 +12984,8 @@ Func EPANachholenAufruf($ab, $max, $pid)
 		If $f = "" Then
 			$ok += 1
 			$folge = 0
-			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": hochgeladen" & ($ersatz ? " als Ersatz (docx, " & $seiten & " Seiten, Karteizeile " & _
-					$gBVErgebnis.Item("Ltag") & ")" : ""))
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": " & ($ersatz ? (($gBVErgebnis.Item("Schon") = 1) ? "Ersatz schon hochgeladen" : _
+					"hochgeladen als Ersatz") & " (docx, " & $seiten & " Seiten, Karteizeile " & $gBVErgebnis.Item("Ltag") & ")" : "hochgeladen"))
 		Else
 			$fehl += 1
 			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": NICHT hochgeladen" & ($ersatz ? " (Ersatz, docx " & $seiten & " Seiten)" : "") & ": " & $f)
@@ -13100,23 +13101,36 @@ EndFunc
 ; Briefversand ueber DateiImportAblauf als externe Datei (Kategorie eArztbrief, "Arztbrief vom ... (ePA)") in die Kartei
 ; legen und hochladen. Steht schon eine Ersatzdatei (nicht hochgeladen) in der Kartei, keine zweite. "" oder der Grund
 Func NachholErsatz($hMO, $p, $lt, $docx, $datum)
-	Local $cn = DBVerbinden("medoff")
-	If @error Then Return "medoff nicht lesbar"
-	$gComFehler = ""
-	Local $rs = $cn.Execute("SELECT x.FSurogat FROM ltag x JOIN ltag l ON l.FSurogat=" & Number($lt) & " WHERE x.FPatnr=l.FPatnr" & _
-			" AND x.FEintragsart IN (50,52,151) AND x.FSurogat>l.FSurogat AND x.FDatum<=l.FDatum+14 AND x.FText LIKE '%Arztbrief vom%' LIMIT 1")
-	Local $da = 0
-	If $gComFehler = "" And IsObj($rs) Then
-		If Not $rs.EOF Then $da = Number($rs.Fields(0).Value)
-		$rs.Close
-	EndIf
-	$cn.Close
-	If $da Then Return "Ersatzdatei steht schon in der Kartei (Karteizeile " & $da & "), aber nicht in der ePA: bitte von Hand hochladen"
-	If Not MetVorn($hMO) Then Return "Medical Office nicht vorn"
 	Local $text = "Arztbrief"
 	Local $m = StringRegExp($docx, "Arztbrief vom (\d{1,2}\.\d{1,2}\.\d{2})(?: \d{6})?(.*?)(?: an Fax .*)?\.docx$", 1)
 	If Not @error Then $text = StringStripWS("Arztbrief vom " & $m[0] & " " & StringStripWS($m[1], 3), 3)
 	$text = StringStripWS(StringLeft($text, 74), 3) & " (ePA)"
+	; 15.12.26: schon eine Ersatzdatei? an der Beschreibung erkannt (unabhaengig vom Alter des Briefs), oder eine Datei
+	; "...Arztbrief vom..." bis 14 Tage nach dem Brief (z.B. von Hand importiert)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return "medoff nicht lesbar"
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT x.FSurogat, EXISTS (SELECT 1 FROM epaaktenprot a WHERE a.Fltagsuro=x.FSurogat AND a.Ftyp=2)" & _
+			" FROM ltag x JOIN ltag l ON l.FSurogat=" & Number($lt) & " WHERE x.FPatnr=l.FPatnr AND x.FEintragsart IN (50,52,151)" & _
+			" AND x.FSurogat>l.FSurogat AND (CONVERT(x.FText USING utf8mb4)='" & StringReplace($text, "'", "''") & "'" & _
+			" OR (x.FDatum<=l.FDatum+14 AND x.FText LIKE '%Arztbrief vom%')) ORDER BY 2 DESC LIMIT 1")
+	Local $da = 0, $hoch = 0
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then
+			$da = Number($rs.Fields(0).Value)
+			$hoch = Number($rs.Fields(1).Value)
+		EndIf
+		$rs.Close
+	EndIf
+	$cn.Close
+	If $da And $hoch Then
+		$gBVErgebnis.RemoveAll()
+		$gBVErgebnis.Item("Ltag") = $da
+		$gBVErgebnis.Item("Schon") = 1
+		Return ""
+	EndIf
+	If $da Then Return "Ersatzdatei steht schon in der Kartei (Karteizeile " & $da & "), aber nicht in der ePA: bitte von Hand hochladen"
+	If Not MetVorn($hMO) Then Return "Medical Office nicht vorn"
 	$gBVErgebnis.RemoveAll()
 	Local $code = DateiImportAblauf($p, $docx, $text, "eArztbrief", True)
 	If $code = 0 Then Return ""
