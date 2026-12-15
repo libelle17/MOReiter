@@ -444,6 +444,7 @@ Global $gBVErgebnis = ObjCreate("Scripting.Dictionary")
 ; 11.12.26: Brief als RTF-Datei (Briefversand rtf=), statt ihn aus dem offenen Word-/LibreOffice-Fenster zu kopieren
 Global $gBVRtf = ""
 Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und die ePA, nicht versenden (Brief mit v)
+Global $gBVOhneEPA = False ; 15.12.26: "ohneepa": eArztbrief nicht hochladen (zu lang, s. BVePA; der Briefversand laedt die docx hoch)
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -473,6 +474,12 @@ ElseIf $CmdLine[0] > 2 And $CmdLine[1] = "KarteiTastenTest" Then
 	Exit KarteiTastenTest(Int($CmdLine[2]), $CmdLine[3], ($CmdLine[0] > 3) ? $CmdLine[4] : @TempDir & "\kartei_tasten")
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePATest" Then
 	Exit EPATestAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : "")
+; 15.12.26: Fehlersuche: eArztbrief aus einer RTF-Datei anlegen und hochladen, Ergebnis abwarten (EPAStueckAufruf)
+ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAStueck" Then
+	Exit EPAStueckAufruf()
+; 15.12.26: Datei in die Kartei importieren (wie Ziehen aus dem Explorer), optional hochladen (DateiImportAufruf)
+ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "DateiImport" Then
+	Exit DateiImportAufruf()
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAAnsicht" Then
 	Exit EPAAnsichtAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : @TempDir & "\epa_ansicht")
 ; 14.12.26: verschickte eArztbriefe ohne ePA-Upload nachtraeglich hochladen (EPANachholenAufruf)
@@ -12465,6 +12472,8 @@ EndFunc
 ; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt), 30 Probe bis vor dem Versenden gelungen,
 ; 40 Brief in MO angelegt, aber kein KIM-Empfaenger: Briefversand abgebrochen, ePA versucht (ausser bei probe).
 ; 12.12.26: "ablegen": Brief nur in die Kartei, Briefversand abbrechen, nicht versenden, ePA versuchen; Code 50.
+; 15.12.26: "ohneepa": den eArztbrief nicht in die ePA hochladen (ab etwa 12 Seiten haengt der Upload; Briefversand.ps1
+; laedt dann die docx ueber "MOReiter.exe DateiImport ... hochladen" als externe Datei hoch); ePA=ausgelassen.
 ; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
 ; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
 ; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
@@ -12478,6 +12487,7 @@ Func BriefversandAuto()
 		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $datei = StringTrimLeft($CmdLine[$i], 9)
 		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
 		If $CmdLine[$i] = "ablegen" Then $gBVAblegen = True
+		If $CmdLine[$i] = "ohneepa" Then $gBVOhneEPA = True
 	Next
 	$gBVErgebnis.RemoveAll()
 	Local $code = BriefversandAblauf($pid, $probe)
@@ -12726,6 +12736,10 @@ EndFunc
 ; der ePA-Ansicht kommt nicht mehr ins Protokoll (Patientendaten), nur Meldung und ob der eArztbrief dasteht
 Func BVePA($hMO, $pid)
 	If Einst("Briefversand", "ePA", "1") <> "1" Then Return
+	If $gBVOhneEPA Then
+		$gBVErgebnis.Item("ePA") = "ausgelassen (Brief zu lang fuer den Upload als eArztbrief)"
+		Return
+	EndIf
 	If Not (MetVorn($hMO) And MOOffenePatId($hMO) = $pid) Then
 		$gBVErgebnis.Item("ePA") = "nicht versucht (Zentrale nicht vorn oder anderer Patient)"
 		Return
@@ -12844,6 +12858,8 @@ EndFunc
 ; hochladen. Auswahl in medoff: Karteizeile ltag 848 "eArztbrief..." ab dem Tag $ab (TT.MM.JJJJ; leer oder "-" = Beginn
 ; des Quartals) mit KIM-Mail (d2dmail FTyp 232, FStatus 1-3), ohne Upload (kein epaaktenprot Ftyp 2 zur Karteizeile), und
 ; der Patient hat eine aktive Akte (epaakteninfo Fstate 1) und eine gueltige Befugnis (epaentitlements Fvalidto > jetzt).
+; 15.12.26: ohne Briefe, fuer die bis 14 Tage danach eine Ersatzdatei ("...Arztbrief vom...", externe Datei, Eintragsart
+; 50/52/151, z.B. vom Briefversand bei langen Briefen) hochgeladen wurde.
 ; Je Patient: oeffnen, Kartei, verdeckende Fenster verkleinern, Karteikarte ueber das Suchfeld nach "eArztbrief" filtern
 ; ([ePANachholen] Suchtext=); je Brief die Zeile mit Datum und Uhrzeit per Texterkennung suchen (von unten, hoechstens
 ; [ePANachholen] Seiten=10 Seiten), anklicken, Hochladen (wie Strg+Alt+H), Erfolg in epaaktenprot pruefen (bis
@@ -12867,6 +12883,9 @@ Func EPANachholenAufruf($ab, $max, $pid)
 			" AND l.FDatum>=DATEDIFF('" & $abDatum & "','1890-01-01')" & (($pid > 0) ? " AND l.FPatnr=" & Int($pid) : "") & _
 			" AND EXISTS (SELECT 1 FROM d2dmail d WHERE d.FReferenznr=l.FSurogat AND d.FTyp=232 AND d.FStatus IN (1,2,3))" & _
 			" AND NOT EXISTS (SELECT 1 FROM epaaktenprot a WHERE a.Fltagsuro=l.FSurogat AND a.Ftyp=2)" & _
+			" AND NOT EXISTS (SELECT 1 FROM ltag x JOIN epaaktenprot a ON a.Fltagsuro=x.FSurogat AND a.Ftyp=2" & _
+			" WHERE x.FPatnr=l.FPatnr AND x.FEintragsart IN (50,52,151) AND x.FSurogat>l.FSurogat AND x.FDatum<=l.FDatum+14" & _
+			" AND x.FText LIKE '%Arztbrief vom%')" & _
 			" AND EXISTS (SELECT 1 FROM epaakteninfo i WHERE i.Fversichertennr=p.FAktversichertennr AND i.Fstate=1)" & _
 			" AND EXISTS (SELECT 1 FROM epaentitlements e WHERE e.Fversichertennr=p.FAktversichertennr AND e.Fvalidto>NOW()" & _
 			" AND e.Frevoketime IS NULL) ORDER BY l.FPatnr, l.FSurogat"
@@ -13201,6 +13220,304 @@ Func EPATestAufruf($pid, $mit)
 	FileWriteLine($aus, "Meldung: " & $kurz & " | Brief da: " & ($err ? False : BVePABriefDa($text)))
 	If $mit = "info" And $kurz <> "" Then FileWriteLine($aus, "Info: " & BVInfoEintrag($hMO, $pid, $kurz & ": Arztbrief vom " & BVBriefDatum($pid) & " nicht hochgeladen (Test)"))
 	Return 0
+EndFunc
+
+; 15.12.26: Fehlersuche, wenn ein eArztbrief sich nicht in die ePA hochladen laesst (Anlass: ein 17-seitiger Brief, XDSRepositoryError
+; bzw. VAU 504, derselbe Text als docx/pdf geht): den Brief in Teile zerlegen und jeden so pruefen:
+;   MOReiter.exe ePAStueck <Pat_id> rtf=<Datei> [ergebnis=<Datei>]
+; legt wie der Briefversand (b, e mit dem RTF, [BriefEinfuegen] Kuerzel=) einen eArztbrief in der Kartei an, aber ohne
+; Briefversand-Fenster und ohne KIM, markiert die neue Zeile, laedt sie hoch und wartet bis [ePAStueck] WartenSek= (420)
+; auf das Ergebnis: Upload in medoff.epaaktenprot (Ftyp 2, Fltagsuro = neuer Eintrag) = hochgeladen; neue Meldung im
+; ePA-Fehlerprotokoll von MO ([ePAStueck] FehlerLog=, Vorgabe D:\INDAMED\temp\SYSTEM\epa\epa_errors.log; Meldungen
+; "keine Zugriffsberechtigung" anderer Arbeitsplaetze zaehlen nicht) = Fehler. Meldungen von MO mit OK werden geschlossen.
+; ergebnis=: Code, Ergebnis, Ltag, Sekunden. Exitcode 0 hochgeladen, 1 Fehler beim Upload, 2 Zeit abgelaufen,
+; 10 nichts angelegt bzw. Briefzeile nicht gefunden. Der Eintrag bleibt in der Kartei (von Hand loeschen).
+Func EPAStueckAufruf()
+	Local $pid = 0, $datei = ""
+	For $i = 2 To $CmdLine[0]
+		If StringRegExp($CmdLine[$i], "^\d{1,9}$") Then $pid = Int($CmdLine[$i])
+		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $datei = StringTrimLeft($CmdLine[$i], 9)
+		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
+	Next
+	$gBVErgebnis.RemoveAll()
+	Local $code = EPAStueckAblauf($pid)
+	$gBVErgebnis.Item("Code") = $code
+	BriefLog("ePAStueck Pat. " & $pid & ": Code " & $code & " " & $gBVErgebnis.Item("Ergebnis"))
+	If $datei <> "" Then
+		Local $h = FileOpen($datei, 2 + 8 + 128)
+		For $k In $gBVErgebnis.Keys
+			FileWriteLine($h, $k & "=" & StringReplace(StringReplace($gBVErgebnis.Item($k), @CR, " "), @LF, " "))
+		Next
+		FileClose($h)
+	EndIf
+	Return $code
+EndFunc
+
+Func EPAStueckErg($code, $text, $t = 0)
+	$gBVErgebnis.Item("Ergebnis") = $text
+	If $t Then $gBVErgebnis.Item("Sekunden") = Round(TimerDiff($t) / 1000)
+	Return $code
+EndFunc
+
+Func EPAStueckAblauf($pid)
+	If $pid <= 0 Or $gBVRtf = "" Or Not FileExists($gBVRtf) Then Return EPAStueckErg(10, "Pat_id oder rtf= fehlt")
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Then Return EPAStueckErg(10, "Medical Office nicht gefunden")
+	MOMeldungenOK("vor ePAStueck")
+	Local $fehler = BVPatientKartei($hMO, $pid)
+	If $fehler <> "" Then Return EPAStueckErg(10, $fehler)
+	Local $art = Int(Einst("Briefversand", "Eintragsart", "848"))
+	Local $vor = BVLtagBriefe($pid, 0, $art)
+	If @error Then Return EPAStueckErg(10, "medoff: " & $vor)
+	Local $vorNr = (UBound($vor) > 0) ? $vor[0][0] : 0
+	MOHinweiseSchliessen("bei Pat. " & $pid)
+	If MOOffenePatId($hMO) <> $pid Then Return EPAStueckErg(10, "vor dem Einfuegen ist nicht mehr Pat. " & $pid & " offen")
+	Local $ok = BriefEinfuegen($gBVRtf)
+	Local $neu, $t = TimerInit()
+	Do
+		Sleep(500)
+		$neu = BVLtagBriefe($pid, $vorNr, $art)
+		If @error Then Return EPAStueckErg(10, "medoff nach dem Einfuegen: " & $neu)
+	Until UBound($neu) > 0 Or TimerDiff($t) > Int(Einst("Briefversand", "LtagWarten", "15000"))
+	If UBound($neu) <> 1 Then Return EPAStueckErg(10, UBound($neu) & " neue Brief-Eintraege" & ($ok ? "" : " (Einfuegen: " & $gMeldung & ")"))
+	$gBVErgebnis.Item("Ltag") = $neu[0][0]
+	$t = TimerInit()
+	While WinExists("[CLASS:" & $EditorKlasse & "]") And TimerDiff($t) < 10000
+		Sleep(200)
+	WEnd
+	If Not MetVorn($hMO) Then Return EPAStueckErg(10, "Zentrale laesst sich nicht nach vorn holen")
+	Sleep(Int(Einst("Briefversand", "NachEinfuegen", "1000")) + 1000)
+	Local $nVerkl = BVVerdeckendeVerkleinern($hMO)
+	If $nVerkl Then MetVorn($hMO)
+	Local $log = Einst("ePAStueck", "FehlerLog", "D:\INDAMED\temp\SYSTEM\epa\epa_errors.log")
+	Local $pos = FileGetSize($log)
+	Local $z = BVBriefzeileNeu($hMO, $pid)
+	If $z <> "" Then Return EPAStueckErg(10, "Briefzeile: " & $z)
+	$gMeldung = ""
+	Hochladen()
+	$t = TimerInit()
+	Local $max = Int(Einst("ePAStueck", "WartenSek", "420")) * 1000
+	While TimerDiff($t) < $max
+		Sleep(3000)
+		MOMeldungenOK("ePAStueck")
+		If EPAStueckHochgeladen($gBVErgebnis.Item("Ltag")) Then Return EPAStueckErg(0, "hochgeladen", $t)
+		Local $m = EPAStueckLogNeu($log, $pos)
+		If $m <> "" Then
+			; MO zeigt die Meldung womoeglich erst kurz danach
+			Sleep(3000)
+			MOMeldungenOK("ePAStueck")
+			If EPAStueckHochgeladen($gBVErgebnis.Item("Ltag")) Then Return EPAStueckErg(0, "hochgeladen (Fehlermeldung eines anderen Arbeitsplatzes: " & $m & ")", $t)
+			Return EPAStueckErg(1, "Fehler: " & $m, $t)
+		EndIf
+	WEnd
+	Return EPAStueckErg(2, "weder hochgeladen noch Fehlermeldung", $t)
+EndFunc
+
+; True, wenn medoff einen Upload (epaaktenprot Ftyp 2) des Karteieintrags $ltag verzeichnet
+Func EPAStueckHochgeladen($ltag)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return False
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT COUNT(*) FROM epaaktenprot WHERE Ftyp=2 AND Fltagsuro=" & Number($ltag))
+	Local $n = 0
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then $n = Number($rs.Fields(0).Value)
+		$rs.Close
+	EndIf
+	$cn.Close
+	Return $n > 0
+EndFunc
+
+; neue Meldungen im ePA-Fehlerprotokoll von MO ab Byte $pos (ohne "keine Zugriffsberechtigung", Versichertennummern
+; entfernt), in einer Zeile; "" wenn keine
+Func EPAStueckLogNeu($log, $pos)
+	Local $groesse = FileGetSize($log)
+	If @error Or $groesse <= $pos Then Return ""
+	Local $h = FileOpen($log, 0)
+	If $h = -1 Then Return ""
+	FileSetPos($h, $pos, 0)
+	Local $txt = FileRead($h)
+	FileClose($h)
+	Local $erg = "", $teile = StringSplit($txt, "________", 1)
+	For $i = 1 To $teile[0]
+		Local $s = StringStripWS(StringRegExpReplace($teile[$i], "_+", ""), 3)
+		If $s = "" Or StringInStr($s, "keine Zugriffsberechtigung") Then ContinueLoop
+		$s = StringRegExpReplace($s, "[A-Z]\d{9}", "<KVNR>")
+		$erg &= (($erg = "") ? "" : " | ") & StringStripWS(StringRegExpReplace($s, "\s+", " "), 3)
+	Next
+	Return $erg
+EndFunc
+
+; 15.12.26: "MOReiter.exe DateiImport <Pat_id> datei=<Pfad> [text=<Beschreibung>] [kategorie=<Kategorie>] [hochladen]
+; [ergebnis=<Datei>]": Patient und Kartei oeffnen, die Datei wie beim Ziehen aus dem Explorer in die Kartei legen
+; (MODateiImport), im Fenster "Externe Datei" Kategorie (Vorgabe eArztbrief) und Beschreibung (hoechstens 80 Zeichen)
+; setzen, OK; mit "hochladen" den neuen Eintrag in die ePA hochladen und das Ergebnis abwarten wie ePAStueck.
+; Anlass: eArztbriefe ab etwa 12 Seiten lassen sich nicht hochladen, die docx als externe Datei schon.
+; Exitcode 0 importiert (und ggf. hochgeladen), 1 Upload-Fehler, 2 Upload-Zeit abgelaufen, 10 nicht importiert
+Func DateiImportAufruf()
+	Local $pid = 0, $datei = "", $text = "", $kat = "eArztbrief", $hoch = False, $erg = ""
+	For $i = 2 To $CmdLine[0]
+		If StringRegExp($CmdLine[$i], "^\d{1,9}$") Then $pid = Int($CmdLine[$i])
+		If StringLeft($CmdLine[$i], 6) = "datei=" Then $datei = StringTrimLeft($CmdLine[$i], 6)
+		If StringLeft($CmdLine[$i], 5) = "text=" Then $text = StringTrimLeft($CmdLine[$i], 5)
+		If StringLeft($CmdLine[$i], 10) = "kategorie=" Then $kat = StringTrimLeft($CmdLine[$i], 10)
+		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $erg = StringTrimLeft($CmdLine[$i], 9)
+		If $CmdLine[$i] = "hochladen" Then $hoch = True
+	Next
+	$gBVErgebnis.RemoveAll()
+	Local $code = DateiImportAblauf($pid, $datei, $text, $kat, $hoch)
+	$gBVErgebnis.Item("Code") = $code
+	BriefLog("DateiImport Pat. " & $pid & ": Code " & $code & " " & $gBVErgebnis.Item("Ergebnis"))
+	If $erg <> "" Then
+		Local $h = FileOpen($erg, 2 + 8 + 128)
+		For $k In $gBVErgebnis.Keys
+			FileWriteLine($h, $k & "=" & StringReplace(StringReplace($gBVErgebnis.Item($k), @CR, " "), @LF, " "))
+		Next
+		FileClose($h)
+	EndIf
+	Return $code
+EndFunc
+
+Func DateiImportAblauf($pid, $datei, $text, $kat, $hoch)
+	If $pid <= 0 Or Not FileExists($datei) Then Return EPAStueckErg(10, "Pat_id fehlt oder Datei nicht gefunden")
+	Local $hMO = WinGetHandle($MOFenster)
+	If @error Then Return EPAStueckErg(10, "Medical Office nicht gefunden")
+	MOMeldungenOK("vor DateiImport")
+	Local $fehler = BVPatientKartei($hMO, $pid)
+	If $fehler <> "" Then Return EPAStueckErg(10, $fehler)
+	Local $vor = DateiImportLtagMax($pid)
+	If @error Then Return EPAStueckErg(10, "medoff nicht lesbar")
+	MOHinweiseSchliessen("bei Pat. " & $pid)
+	If MOOffenePatId($hMO) <> $pid Then Return EPAStueckErg(10, "vor dem Import ist nicht mehr Pat. " & $pid & " offen")
+	$fehler = MODateiImport($hMO, $datei, $text, $kat)
+	If $fehler <> "" Then Return EPAStueckErg(10, $fehler)
+	; der neue Eintrag
+	Local $neu = 0, $t = TimerInit()
+	Do
+		Sleep(500)
+		$neu = DateiImportLtagMax($pid)
+	Until $neu > $vor Or TimerDiff($t) > 20000
+	If $neu <= $vor Then Return EPAStueckErg(10, "kein neuer Karteieintrag nach dem Import")
+	$gBVErgebnis.Item("Ltag") = $neu
+	If Not $hoch Then Return EPAStueckErg(0, "importiert")
+	If Not MetVorn($hMO) Then Return EPAStueckErg(10, "Zentrale laesst sich nicht nach vorn holen")
+	Sleep(1500)
+	Local $nVerkl = BVVerdeckendeVerkleinern($hMO)
+	If $nVerkl Then MetVorn($hMO)
+	Local $z = BVBriefzeileNeu($hMO, $pid)
+	If $z <> "" Then Return EPAStueckErg(10, "importiert, Zeile zum Hochladen: " & $z)
+	Local $log = Einst("ePAStueck", "FehlerLog", "D:\INDAMED\temp\SYSTEM\epa\epa_errors.log")
+	Local $pos = FileGetSize($log)
+	Hochladen()
+	$t = TimerInit()
+	Local $max = Int(Einst("ePAStueck", "WartenSek", "420")) * 1000
+	While TimerDiff($t) < $max
+		Sleep(3000)
+		MOMeldungenOK("DateiImport")
+		If EPAStueckHochgeladen($neu) Then Return EPAStueckErg(0, "importiert und hochgeladen", $t)
+		Local $m = EPAStueckLogNeu($log, $pos)
+		If $m <> "" Then
+			Sleep(3000)
+			MOMeldungenOK("DateiImport")
+			If EPAStueckHochgeladen($neu) Then Return EPAStueckErg(0, "importiert und hochgeladen", $t)
+			Return EPAStueckErg(1, "importiert, Upload-Fehler: " & $m, $t)
+		EndIf
+	WEnd
+	Return EPAStueckErg(2, "importiert, Upload weder fertig noch Fehlermeldung", $t)
+EndFunc
+
+; juengster Karteieintrag des Patienten (ltag.FSurogat), @error wenn medoff nicht lesbar
+Func DateiImportLtagMax($pid)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return SetError(1, 0, 0)
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT COALESCE(MAX(FSurogat),0) FROM ltag WHERE FPatnr=" & Int($pid))
+	Local $n = -1
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then $n = Number($rs.Fields(0).Value)
+		$rs.Close
+	EndIf
+	$cn.Close
+	If $n < 0 Then Return SetError(1, 0, 0)
+	Return $n
+EndFunc
+
+; 15.12.26: Datei in die Kartei des offenen Patienten legen wie beim Ziehen aus dem Explorer. Ein selbst geschicktes
+; WM_DROPFILES und Strg+V mit der Datei in der Zwischenablage nimmt MO nicht an; daher echtes Ziehen: ein kleines
+; Fenster (PowerShell/WinForms, %TEMP%\MOReiter-Ziehquelle.ps1) bietet die Datei per DoDragDrop an, die Maus zieht
+; sie von dort in die Mitte der Karteikarte. Dann im Fenster "Externe Datei" Kategorie und Beschreibung setzen, OK.
+; "" bei Erfolg, sonst der Grund
+Func MODateiImport($hMO, $datei, $text, $kat)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	Local $ps = @TempDir & "\MOReiter-Ziehquelle.ps1"
+	Local $hF = FileOpen($ps, 2 + 128)
+	FileWrite($hF, "param([string]$Datei, [int]$X = 10, [int]$Y = 10)" & @CRLF & _
+			"Add-Type -AssemblyName System.Windows.Forms" & @CRLF & _
+			"$f = New-Object Windows.Forms.Form" & @CRLF & _
+			"$f.Text = 'MOReiter Ziehquelle'; $f.FormBorderStyle = 'None'; $f.TopMost = $true; $f.ShowInTaskbar = $false" & @CRLF & _
+			"$f.StartPosition = 'Manual'; $f.Location = New-Object Drawing.Point($X, $Y); $f.Size = New-Object Drawing.Size(120, 50)" & @CRLF & _
+			"$f.BackColor = [Drawing.Color]::LightYellow" & @CRLF & _
+			"$f.Add_MouseDown({ $d = New-Object Windows.Forms.DataObject; $c = New-Object Collections.Specialized.StringCollection; " & _
+			"[void]$c.Add($Datei); $d.SetFileDropList($c); [void]$f.DoDragDrop($d, [Windows.Forms.DragDropEffects]::Copy); $f.Close() })" & @CRLF & _
+			"$t = New-Object Windows.Forms.Timer; $t.Interval = 60000; $t.Add_Tick({ $f.Close() }); $t.Start()" & @CRLF & _
+			"[void]$f.ShowDialog()" & @CRLF)
+	FileClose($hF)
+	Local $vorher = WinList("[CLASS:#32770; TITLE:Externe Datei]")
+	Local $qx = 10, $qy = 10
+	Run('powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "' & $ps & '" -Datei "' & $datei & '" -X ' & $qx & ' -Y ' & $qy, "", @SW_HIDE)
+	Local $hQ = WinWait("MOReiter Ziehquelle", "", 20)
+	If Not $hQ Then Return "Ziehquelle (PowerShell) erschien nicht"
+	Sleep(500)
+	If Not MetVorn($hMO) Then
+		WinClose($hQ)
+		Return "Zentrale laesst sich nicht nach vorn holen"
+	EndIf
+	Sleep(300)
+	Local $g = WinGetPos($hGrid)
+	Opt("MouseCoordMode", 1)
+	Local $alt = MouseGetPos()
+	Local $sx = $qx + 60, $sy = $qy + 25, $zx = $g[0] + Int($g[2] / 2), $zy = $g[1] + Int($g[3] / 2)
+	MouseMove($sx, $sy, 0)
+	MouseDown("left")
+	Sleep(200)
+	For $i = 1 To 20
+		MouseMove($sx + ($zx - $sx) * $i / 20, $sy + ($zy - $sy) * $i / 20, 0)
+		Sleep(40)
+	Next
+	Sleep(400)
+	MouseUp("left")
+	Local $hD = 0, $t = TimerInit()
+	While TimerDiff($t) < 15000 And Not $hD
+		Sleep(250)
+		Local $l = WinList("[CLASS:#32770; TITLE:Externe Datei]")
+		For $i = 1 To $l[0][0]
+			If BitAND(WinGetState($l[$i][1]), 2) And Not DateiImportInListe($vorher, $l[$i][1]) Then $hD = $l[$i][1]
+		Next
+	WEnd
+	MouseMove($alt[0], $alt[1], 0)
+	If WinExists($hQ) Then WinClose($hQ)
+	If Not $hD Then Return "Fenster ""Externe Datei"" erschien nicht"
+	Sleep(500)
+	If $kat <> "" Then
+		ControlCommand($hD, "", "[ID:1221]", "SelectString", $kat)
+		If ControlCommand($hD, "", "[ID:1221]", "GetCurrentSelection", "") <> $kat Then
+			ControlClick($hD, "", "[ID:2]")
+			Return "Kategorie " & $kat & " nicht waehlbar, abgebrochen"
+		EndIf
+	EndIf
+	If $text <> "" Then ControlSetText($hD, "", "[ID:1222]", StringLeft($text, 80))
+	Sleep(300)
+	ControlClick($hD, "", "[ID:1]")
+	If Not WinWaitClose($hD, "", 15) Then Return "Fenster ""Externe Datei"" ging nach OK nicht zu"
+	Return ""
+EndFunc
+
+Func DateiImportInListe($liste, $h)
+	For $i = 1 To $liste[0][0]
+		If $liste[$i][1] = $h Then Return True
+	Next
+	Return False
 EndFunc
 
 ; 10.12.26: Datum des Briefs "TT.MM.JJ" aus dem Titel des offenen Brieffensters (Word/LibreOffice), sonst heute

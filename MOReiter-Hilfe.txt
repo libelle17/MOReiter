@@ -464,7 +464,7 @@ MOReiter.exe Praxis            fragt, was die Praxis nutzt (Labor, Zuckerportale
                                laufzettel, Einordnen) und welche praxiseigenen Werte gelten (Ablage, Kennungen,
                                Pfade), und schreibt das nach MOReiter-Praxis.ini; Kompilieren.bat ruft es auf,
                                solange es diese Datei noch nicht gibt
-MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>] [rtf=<Datei>]
+MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>] [rtf=<Datei>]
                                automatischer Versand eines Arztbriefs (für geplante Aufgaben): der Brief kommt
                                mit rtf= aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf), sonst
                                muss er in Word/LibreOffice offen sein (Titel "..., PID <Pat_id>, Arztbrief vom ...",
@@ -480,7 +480,8 @@ MOReiter.exe Briefversand <Pat_id> [probe] [ergebnis=<Datei>] [rtf=<Datei>]
                                (ohne Patientendaten; Fotos erfolgloser ePA-Versuche in %APPDATA%\MOReiter\ePAFehler); vor dem
                                Hochladen werden Fenster "Patienteninfo" ([Briefversand] VerdeckTitel=) verkleinert;
                                Meldungen von MO mit nur einem Knopf "OK" (z.B. Fehler beim ePA-Upload) schließt der
-                               Ablauf und MOBereit
+                               Ablauf und MOBereit. ohneepa = den eArztbrief nicht hochladen (lange Briefe, s.
+                               DateiImport)
 MOReiter.exe Verkleinern       verkleinert diese Fenster sofort (Exitcode = Anzahl)
 MOReiter.exe ePANachholen [ab] [max] [pid]
                                verschickte eArztbriefe ohne ePA-Upload hochladen: ab TT.MM.JJJJ (leer oder - =
@@ -490,7 +491,19 @@ MOReiter.exe ePANachholen [ab] [max] [pid]
                                Datum und Position am Tag, Hochladen,
                                Erfolg in medoff (epaaktenprot) geprüft; max = höchstens so viele Briefe (0 = nur
                                auflisten), pid = nur dieser Patient; Protokoll %APPDATA%\MOReiter\ePANachholen.log;
-                               wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft
+                               wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft; übergeht
+                               Briefe, für die eine Ersatzdatei ("...Arztbrief vom...", externe Datei) hochgeladen ist
+MOReiter.exe DateiImport <Pat_id> datei=<Pfad> [text=<Beschreibung>] [kategorie=<Kategorie>] [hochladen] [ergebnis=<Datei>]
+                               Datei in die Kartei des Patienten legen wie beim Ziehen aus dem Explorer (ein kleines
+                               gelbes Fenster links oben dient als Ziehquelle, die Maus zieht in die Karteikarte),
+                               im Fenster "Externe Datei" Kategorie (Vorgabe eArztbrief) und Beschreibung (höchstens
+                               80 Zeichen) setzen, OK; mit hochladen danach in die ePA hochladen und das Ergebnis
+                               abwarten. Für eArztbriefe ab etwa 12 Seiten, deren Upload hängt: der Briefversand
+                               lädt dann die docx so hoch. Exitcode 0 erledigt, 1 Upload-Fehler, 2 Zeit abgelaufen,
+                               10 nicht importiert
+MOReiter.exe ePAStueck <Pat_id> rtf=<Datei> [ergebnis=<Datei>]
+                               Fehlersuche: aus der RTF-Datei einen eArztbrief anlegen (ohne Versand) und hochladen,
+                               Ergebnis in medoff bzw. im ePA-Fehlerprotokoll von MO abwarten ([ePAStueck] WartenSek=420)
 MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([MOStart] HaengtSek=, 90 s), wird es
                                beendet; läuft es nicht, wird es gestartet und mit dem hinterlegten Kennwort
                                angemeldet. Exitcode 0 = bereit. "MOBereit warten": ohne hinterlegtes Kennwort das
