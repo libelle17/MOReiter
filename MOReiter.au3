@@ -444,6 +444,7 @@ Global $gBVErgebnis = ObjCreate("Scripting.Dictionary")
 ; 11.12.26: Brief als RTF-Datei (Briefversand rtf=), statt ihn aus dem offenen Word-/LibreOffice-Fenster zu kopieren
 Global $gBVRtf = ""
 Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und die ePA, nicht versenden (Brief mit v)
+Global $gDropNachricht = False, $gImportProbe = False ; 15.12.26: DateiImport drop=nachricht, probe
 Global $gBVOhneEPA = False ; 15.12.26: "ohneepa": eArztbrief nicht hochladen (zu lang, s. BVePA; der Briefversand laedt die docx hoch)
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
@@ -13494,6 +13495,9 @@ EndFunc
 ; Exitcode 0 importiert (und ggf. hochgeladen), 1 Upload-Fehler, 2 Upload-Zeit abgelaufen, 10 nicht importiert
 Func DateiImportAufruf()
 	Local $pid = 0, $datei = "", $text = "", $kat = "eArztbrief", $hoch = False, $erg = ""
+	; 15.12.26: drop=nachricht: WM_DROPFILES statt Ziehen mit der Maus (Test); probe: im Fenster "Externe Datei" abbrechen
+	$gDropNachricht = False
+	$gImportProbe = False
 	For $i = 2 To $CmdLine[0]
 		If StringRegExp($CmdLine[$i], "^\d{1,9}$") Then $pid = Int($CmdLine[$i])
 		If StringLeft($CmdLine[$i], 6) = "datei=" Then $datei = StringTrimLeft($CmdLine[$i], 6)
@@ -13501,6 +13505,8 @@ Func DateiImportAufruf()
 		If StringLeft($CmdLine[$i], 10) = "kategorie=" Then $kat = StringTrimLeft($CmdLine[$i], 10)
 		If StringLeft($CmdLine[$i], 9) = "ergebnis=" Then $erg = StringTrimLeft($CmdLine[$i], 9)
 		If $CmdLine[$i] = "hochladen" Then $hoch = True
+		If $CmdLine[$i] = "drop=nachricht" Then $gDropNachricht = True
+		If $CmdLine[$i] = "probe" Then $gImportProbe = True
 	Next
 	$gBVErgebnis.RemoveAll()
 	Local $code = DateiImportAblauf($pid, $datei, $text, $kat, $hoch)
@@ -13529,6 +13535,7 @@ Func DateiImportAblauf($pid, $datei, $text, $kat, $hoch)
 	If MOOffenePatId($hMO) <> $pid Then Return EPAStueckErg(10, "vor dem Import ist nicht mehr Pat. " & $pid & " offen")
 	$fehler = MODateiImport($hMO, $datei, $text, $kat)
 	If $fehler <> "" Then Return EPAStueckErg(10, $fehler)
+	If $gImportProbe Then Return EPAStueckErg(0, "Probe: Fenster ""Externe Datei"" erschienen, abgebrochen" & ($gDropNachricht ? " (WM_DROPFILES)" : ""))
 	; der neue Eintrag
 	Local $neu = 0, $t = TimerInit()
 	Do
@@ -13580,8 +13587,8 @@ Func DateiImportLtagMax($pid)
 	Return $n
 EndFunc
 
-; 15.12.26: Datei in die Kartei des offenen Patienten legen wie beim Ziehen aus dem Explorer. Ein selbst geschicktes
-; WM_DROPFILES und Strg+V mit der Datei in der Zwischenablage nimmt MO nicht an; daher echtes Ziehen: ein kleines
+; 15.12.26: Datei in die Kartei des offenen Patienten legen wie beim Ziehen aus dem Explorer. WM_DROPFILES (nur Test,
+; drop=nachricht, s. MODateiImportNachricht) gefaehrdet MO, Strg+V nimmt MO nicht an; daher echtes Ziehen: ein kleines
 ; Fenster (PowerShell/WinForms, %TEMP%\MOReiter-Ziehquelle.ps1) bietet die Datei per DoDragDrop an, die Maus zieht
 ; sie von dort in die Mitte der Karteikarte. Dann im Fenster "Externe Datei" Kategorie und Beschreibung setzen, OK.
 ; "" bei Erfolg, sonst der Grund
@@ -13602,6 +13609,9 @@ Func MODateiImport($hMO, $datei, $text, $kat)
 			"[void]$f.ShowDialog()" & @CRLF)
 	FileClose($hF)
 	Local $vorher = WinList("[CLASS:#32770; TITLE:Externe Datei]")
+	; 15.12.26: WM_DROPFILES nur als Test (drop=nachricht): danach war MO auf szn4 beendet (MO gibt die Dateiliste mit
+	; GlobalFree frei, sie stammt aber aus VirtualAllocEx); Vorgabe bleibt Ziehen mit der Maus
+	If $gDropNachricht Then Return MODateiImportNachricht($hMO, $hGrid, $datei, $text, $kat, $vorher)
 	Local $qx = 10, $qy = 10
 	Run('powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File "' & $ps & '" -Datei "' & $datei & '" -X ' & $qx & ' -Y ' & $qy, "", @SW_HIDE)
 	Local $hQ = WinWait("MOReiter Ziehquelle", "", 20)
@@ -13636,6 +13646,11 @@ Func MODateiImport($hMO, $datei, $text, $kat)
 	MouseMove($alt[0], $alt[1], 0)
 	If WinExists($hQ) Then WinClose($hQ)
 	If Not $hD Then Return "Fenster ""Externe Datei"" erschien nicht"
+	Return MODateiImportDialog($hD, $text, $kat)
+EndFunc
+
+; 15.12.26: Fenster "Externe Datei" ausfuellen: Kategorie, Beschreibung (hoechstens 80 Zeichen), OK (bei probe Abbrechen)
+Func MODateiImportDialog($hD, $text, $kat)
 	Sleep(500)
 	If $kat <> "" Then
 		ControlCommand($hD, "", "[ID:1221]", "SelectString", $kat)
@@ -13646,9 +13661,79 @@ Func MODateiImport($hMO, $datei, $text, $kat)
 	EndIf
 	If $text <> "" Then ControlSetText($hD, "", "[ID:1222]", StringLeft($text, 80))
 	Sleep(300)
+	If $gImportProbe Then
+		ControlClick($hD, "", "[ID:2]")
+		WinWaitClose($hD, "", 5)
+		Return ""
+	EndIf
 	ControlClick($hD, "", "[ID:1]")
 	If Not WinWaitClose($hD, "", 15) Then Return "Fenster ""Externe Datei"" ging nach OK nicht zu"
 	Return ""
+EndFunc
+
+; 15.12.26: Datei per WM_DROPFILES an das Fenster von MO, das Dateien annimmt (WS_EX_ACCEPTFILES, das groesste
+; sichtbare), DROPFILES-Struktur im Speicher von medoff.exe (VirtualAllocEx), Ablegestelle Mitte der Karteikarte.
+; Nur mit SendMessage(Timeout) erscheint "Externe Datei" (PostMessage wirkt nicht); MO zeigt das Fenster im Handler,
+; daher Zeitgrenze 3 s, und der Speicher wird erst freigegeben, wenn das Fenster zu ist. Achtung: nach einem Test
+; (abgebrochen) war MO beendet, vermutlich weil MO den Speicher mit GlobalFree freigibt; nicht im Betrieb verwenden.
+; "" oder der Grund
+Func MODateiImportNachricht($hMO, $hGrid, $datei, $text, $kat, $vorher)
+	Local $k = _WinAPI_EnumChildWindows($hMO, False), $ziel = 0, $flaeche = 0
+	If @error Then Return "keine Unterfenster von MO"
+	For $j = 1 To $k[0][0]
+		If Not BitAND(_WinAPI_GetWindowLong($k[$j][0], -20), 0x10) Then ContinueLoop
+		If Not _WinAPI_IsWindowVisible($k[$j][0]) Then ContinueLoop
+		Local $p = WinGetPos($k[$j][0])
+		If @error Then ContinueLoop
+		If $p[2] * $p[3] > $flaeche Then
+			$flaeche = $p[2] * $p[3]
+			$ziel = $k[$j][0]
+		EndIf
+	Next
+	If Not $ziel Then Return "kein Fenster von MO nimmt Dateien an"
+	Local $n = StringLen($datei) + 2, $groesse = 20 + $n * 2
+	Local $s = DllStructCreate("dword;long;long;int;int;wchar[" & $n & "]")
+	DllStructSetData($s, 1, 20)
+	Local $gp = WinGetPos($hGrid), $pt = DllStructCreate("long;long")
+	DllStructSetData($pt, 1, $gp[0] + Int($gp[2] / 2))
+	DllStructSetData($pt, 2, $gp[1] + Int($gp[3] / 2))
+	DllCall("user32.dll", "bool", "ScreenToClient", "hwnd", $ziel, "struct*", $pt)
+	DllStructSetData($s, 2, DllStructGetData($pt, 1))
+	DllStructSetData($s, 3, DllStructGetData($pt, 2))
+	DllStructSetData($s, 4, 0)
+	DllStructSetData($s, 5, 1)
+	DllStructSetData($s, 6, $datei)
+	Local $hP = DllCall("kernel32.dll", "handle", "OpenProcess", "dword", 0x0438, "bool", False, "dword", WinGetProcess($ziel))
+	If @error Or Not $hP[0] Then Return "medoff.exe nicht zu oeffnen"
+	$hP = $hP[0]
+	Local $mem = DllCall("kernel32.dll", "ptr", "VirtualAllocEx", "handle", $hP, "ptr", 0, "ulong_ptr", $groesse, "dword", 0x3000, "dword", 0x04)
+	If @error Or Not $mem[0] Then
+		DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $hP)
+		Return "kein Speicher in medoff.exe"
+	EndIf
+	$mem = $mem[0]
+	DllCall("kernel32.dll", "bool", "WriteProcessMemory", "handle", $hP, "ptr", $mem, "struct*", $s, "ulong_ptr", $groesse, "ulong_ptr*", 0)
+	MetVorn($hMO)
+	DllCall("user32.dll", "lresult", "SendMessageTimeoutW", "hwnd", $ziel, "uint", 0x0233, "wparam", $mem, "lparam", 0, _
+			"uint", 2, "uint", 3000, "dword_ptr*", 0)
+	Local $hD = 0, $t = TimerInit()
+	While TimerDiff($t) < 15000 And Not $hD
+		Sleep(250)
+		Local $l = WinList("[CLASS:#32770; TITLE:Externe Datei]")
+		For $i = 1 To $l[0][0]
+			If BitAND(WinGetState($l[$i][1]), 2) And Not DateiImportInListe($vorher, $l[$i][1]) Then $hD = $l[$i][1]
+		Next
+	WEnd
+	Local $erg = "Fenster ""Externe Datei"" erschien nicht (WM_DROPFILES an " & _WinAPI_GetClassName($ziel) & ")"
+	If $hD Then
+		$erg = MODateiImportDialog($hD, $text, $kat)
+		; MO liest die Datei vor dem Fenster, gibt den Handler aber erst danach frei
+		WinWaitClose($hD, "", 10)
+		Sleep(2000)
+	EndIf
+	DllCall("kernel32.dll", "bool", "VirtualFreeEx", "handle", $hP, "ptr", $mem, "ulong_ptr", 0, "dword", 0x8000)
+	DllCall("kernel32.dll", "bool", "CloseHandle", "handle", $hP)
+	Return $erg
 EndFunc
 
 Func DateiImportInListe($liste, $h)
