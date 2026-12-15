@@ -12858,6 +12858,8 @@ EndFunc
 ; hochladen. Auswahl in medoff: Karteizeile ltag 848 "eArztbrief..." ab dem Tag $ab (TT.MM.JJJJ; leer oder "-" = Beginn
 ; des Quartals) mit KIM-Mail (d2dmail FTyp 232, FStatus 1-3), ohne Upload (kein epaaktenprot Ftyp 2 zur Karteizeile), und
 ; der Patient hat eine aktive Akte (epaakteninfo Fstate 1) und eine gueltige Befugnis (epaentitlements Fvalidto > jetzt).
+; 15.12.26: Briefe mit mehr als [ePANachholen] MaxSeiten= (10) Seiten (docx ueber quelle.dokprotlist, s. NachholDocx)
+; werden nicht als eArztbrief hochgeladen, sondern die docx als externe Datei (NachholErsatz, wie im Briefversand).
 ; 15.12.26: ohne Briefe, fuer die bis 14 Tage danach eine Ersatzdatei ("...Arztbrief vom...", externe Datei, Eintragsart
 ; 50/52/151, z.B. vom Briefversand bei langen Briefen) hochgeladen wurde.
 ; Je Patient: oeffnen, Kartei, verdeckende Fenster verkleinern, Karteikarte ueber das Suchfeld nach "eArztbrief" filtern
@@ -12911,7 +12913,8 @@ Func EPANachholenAufruf($ab, $max, $pid)
 	If $max <= 0 Then
 		For $i = 0 To UBound($b) - 1
 			NachholLog("  Pat. " & $b[$i][0] & ", Karteizeile " & $b[$i][1] & " vom " & DatumText($b[$i][2]) & " " & NachholZeit($b[$i][3]) & _
-					(($b[$i][4] <> "") ? ": uebergangen, frueherer eArztbrief " & $b[$i][4] : ""))
+					(($b[$i][4] <> "") ? ": uebergangen, frueherer eArztbrief " & $b[$i][4] : _
+					((NachholDocx($b[$i][0], $b[$i][2], $b[$i][3]) <> "") ? " (docx gefunden)" : " (keine docx)")))
 		Next
 		Return 0
 	EndIf
@@ -12932,20 +12935,34 @@ Func EPANachholenAufruf($ab, $max, $pid)
 					" (innerhalb [ePANachholen] SperrTage=" & $sperr & ")")
 			ContinueLoop
 		EndIf
-		If $p <> $altPid Then
+		; 15.12.26: lange Briefe (mehr als [ePANachholen] MaxSeiten=10 Seiten) lassen sich als eArztbrief nicht hochladen:
+		; stattdessen die docx als externe Datei (NachholErsatz)
+		Local $docx = NachholDocx($p, $b[$i][2], $b[$i][3]), $seiten = -1, $f = "", $ersatz = False
+		If $docx <> "" Then $seiten = DocxSeiten($docx)
+		If $seiten > Int(Einst("ePANachholen", "MaxSeiten", "10")) Then
+			$ersatz = True
 			If $altPid Then NachholSucheLeeren($hMO)
-			$altPid = $p
-			$patFehler = NachholPatient($hMO, $p)
+			; der naechste Brief desselben Patienten braucht wieder Kartei und Suchfeld
+			$altPid = 0
+			$f = NachholErsatz($hMO, $p, $lt, $docx, $b[$i][2])
+		Else
+			If $p <> $altPid Then
+				If $altPid Then NachholSucheLeeren($hMO)
+				$altPid = $p
+				$patFehler = NachholPatient($hMO, $p)
+			EndIf
+			$f = $patFehler
+			If $f = "" Then $f = NachholBrief($hMO, $p, $lt, $b[$i][2], $b[$i][3], $b, $erledigt)
 		EndIf
-		Local $f = $patFehler
-		If $f = "" Then $f = NachholBrief($hMO, $p, $lt, $b[$i][2], $b[$i][3], $b, $erledigt)
 		If $f = "" Then
 			$ok += 1
 			$folge = 0
-			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": hochgeladen")
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": hochgeladen" & ($ersatz ? " als Ersatz (docx, " & $seiten & " Seiten, Karteizeile " & _
+					$gBVErgebnis.Item("Ltag") & ")" : ""))
 		Else
 			$fehl += 1
-			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": NICHT hochgeladen: " & $f)
+			NachholLog("Pat. " & $p & ", Karteizeile " & $lt & ": NICHT hochgeladen" & ($ersatz ? " (Ersatz, docx " & $seiten & " Seiten)" : "") & ": " & $f)
+			If $ersatz And StringInStr($f, "Upload") Then $folge += 1
 			; 15.12.26: angeklickt, aber kein Upload: haengt die ePA-Anbindung von MO, nicht weiter probieren
 			If StringLeft($f, 20) = "kein Upload-Eintrag " Or StringInStr($f, "Anwenderansicht Kartei nicht aktiv") Then $folge += 1
 			If $abbruch > 0 And $folge >= $abbruch Then
@@ -12997,6 +13014,87 @@ Func NachholPatient($hMO, $p)
 	Sleep(Int(Einst("Karteikarte", "FilterWarten", "400")))
 	KarteiRuhig($hGrid)
 	Return ""
+EndFunc
+
+; 15.12.26: fuer EPANachholenAufruf: die docx zum eArztbrief vom $datum (JJJJMMTT) um $zeit (Sekunden): in quelle.dokprotlist
+; der Brief des Patienten ("...Arztbrief vom....docx"), der 1 Stunde vor bis 3 Tage nach dem eArztbrief einsortiert wurde
+; (Briefversand bzw. DokimpKurz), der frueheste davon; Datei in [ePANachholen] DokOrdner=p:\dok\<PID>, sonst im Ordner
+; von dokprotlist (P:\eingelesen\<Jahr>). "" wenn keine
+Func NachholDocx($p, $datum, $zeit)
+	Local $cn = DBVerbinden("quelle")
+	If @error Then Return ""
+	Local $ts = StringLeft($datum, 4) & "-" & StringMid($datum, 5, 2) & "-" & StringMid($datum, 7, 2) & " " & NachholZeit($zeit) & ":00"
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT d.datName, v.Verzeichnis FROM dokprotlist d LEFT JOIN dokprotvz v ON v.id=d.ZielVzID WHERE d.Pat_ID=" & Int($p) & _
+			" AND d.datName LIKE '%Arztbrief vom%.docx' AND d.eingetragen BETWEEN '" & $ts & "' - INTERVAL 1 HOUR AND '" & $ts & _
+			"' + INTERVAL 3 DAY ORDER BY d.eingetragen LIMIT 1")
+	Local $name = "", $vz = ""
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then
+			$name = String($rs.Fields(0).Value)
+			$vz = String($rs.Fields(1).Value)
+		EndIf
+		$rs.Close
+	EndIf
+	$cn.Close
+	If $name = "" Then Return ""
+	Local $pfad = Einst("ePANachholen", "DokOrdner", "p:\dok") & "\" & Int($p) & "\" & $name
+	If FileExists($pfad) Then Return $pfad
+	If $vz <> "" And FileExists($vz & "\" & $name) Then Return $vz & "\" & $name
+	Return ""
+EndFunc
+
+; 15.12.26: Seitenzahl einer docx (soffice --headless nach PDF, /Type /Page zaehlen); -1 wenn das nicht geht
+Func DocxSeiten($docx)
+	Local $so = Einst("Allgemein", "Soffice", "C:\Program Files\LibreOffice\program\soffice.exe")
+	If Not FileExists($so) Then Return -1
+	Local $dir = @TempDir & "\MOReiter-seiten"
+	DirRemove($dir, 1)
+	DirCreate($dir)
+	If Not FileCopy($docx, $dir & "\brief.docx", 1) Then Return -1
+	Local $profil = "file:///" & StringReplace(@LocalAppDataDir & "\MOReiter\soffice-profil", "\", "/")
+	Local $pid = Run('"' & $so & '" "-env:UserInstallation=' & $profil & '" --headless --norestore --nologo --nodefault --nolockcheck ' & _
+			'--convert-to pdf --outdir "' & $dir & '" "' & $dir & '\brief.docx"', $dir, @SW_HIDE)
+	If Not $pid Then Return -1
+	If Not ProcessWaitClose($pid, 120) Then
+		ProcessClose($pid)
+		Return -1
+	EndIf
+	Local $h = FileOpen($dir & "\brief.pdf", 16)
+	If $h = -1 Then Return -1
+	Local $t = BinaryToString(FileRead($h), 1)
+	FileClose($h)
+	DirRemove($dir, 1)
+	Local $s = StringRegExp($t, "/Type\s*/Page[^s]", 3)
+	If @error Then Return 0
+	Return UBound($s)
+EndFunc
+
+; 15.12.26: fuer EPANachholenAufruf: langen Brief (Karteizeile $lt vom $datum) als Ersatz hochladen: die docx wie der
+; Briefversand ueber DateiImportAblauf als externe Datei (Kategorie eArztbrief, "Arztbrief vom ... (ePA)") in die Kartei
+; legen und hochladen. Steht schon eine Ersatzdatei (nicht hochgeladen) in der Kartei, keine zweite. "" oder der Grund
+Func NachholErsatz($hMO, $p, $lt, $docx, $datum)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return "medoff nicht lesbar"
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT x.FSurogat FROM ltag x JOIN ltag l ON l.FSurogat=" & Number($lt) & " WHERE x.FPatnr=l.FPatnr" & _
+			" AND x.FEintragsart IN (50,52,151) AND x.FSurogat>l.FSurogat AND x.FDatum<=l.FDatum+14 AND x.FText LIKE '%Arztbrief vom%' LIMIT 1")
+	Local $da = 0
+	If $gComFehler = "" And IsObj($rs) Then
+		If Not $rs.EOF Then $da = Number($rs.Fields(0).Value)
+		$rs.Close
+	EndIf
+	$cn.Close
+	If $da Then Return "Ersatzdatei steht schon in der Kartei (Karteizeile " & $da & "), aber nicht in der ePA: bitte von Hand hochladen"
+	If Not MetVorn($hMO) Then Return "Medical Office nicht vorn"
+	Local $text = "Arztbrief"
+	Local $m = StringRegExp($docx, "Arztbrief vom (\d{1,2}\.\d{1,2}\.\d{2})(?: \d{6})?(.*?)(?: an Fax .*)?\.docx$", 1)
+	If Not @error Then $text = StringStripWS("Arztbrief vom " & $m[0] & " " & StringStripWS($m[1], 3), 3)
+	$text = StringStripWS(StringLeft($text, 74), 3) & " (ePA)"
+	$gBVErgebnis.RemoveAll()
+	Local $code = DateiImportAblauf($p, $docx, $text, "eArztbrief", True)
+	If $code = 0 Then Return ""
+	Return $gBVErgebnis.Item("Ergebnis")
 EndFunc
 
 ; 14.12.26: fuer EPANachholenAufruf: Suchfeld der Karteikarte wieder leeren

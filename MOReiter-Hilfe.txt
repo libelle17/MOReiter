@@ -493,6 +493,10 @@ MOReiter.exe ePANachholen [ab] [max] [pid]
                                auflisten), pid = nur dieser Patient; Protokoll %APPDATA%\MOReiter\ePANachholen.log;
                                wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft; übergeht
                                Briefe, für die eine Ersatzdatei ("...Arztbrief vom...", externe Datei) hochgeladen ist
+                               Briefe mit mehr als [ePANachholen] MaxSeiten= (10) Seiten (docx über quelle.dokprotlist
+                               gefunden, Seiten mit LibreOffice gezählt) werden nicht als eArztbrief, sondern als
+                               docx (externe Datei, wie DateiImport) hochgeladen; die Liste (max 0) zeigt, ob die docx
+                               gefunden wurde
 MOReiter.exe DateiImport <Pat_id> datei=<Pfad> [text=<Beschreibung>] [kategorie=<Kategorie>] [hochladen] [ergebnis=<Datei>]
                                Datei in die Kartei des Patienten legen wie beim Ziehen aus dem Explorer (ein kleines
                                gelbes Fenster links oben dient als Ziehquelle, die Maus zieht in die Karteikarte),
