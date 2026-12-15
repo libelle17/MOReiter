@@ -336,6 +336,9 @@ Global $gTasteZeit = 0
 Global $gBEEingefuegt = "", $gBEEingefuegtUm = ""
 ; solange MOReiter Fenster wechselt und Tasten einspeist (Brief einfuegen): echte Tasten verschlucken, Esc bricht ab
 Global $gTastenSperre = False
+; 15.12.26: Aufgabe, die nach dem Start bzw. der Anmeldung von MO (MOStarten -> "MOBereit warten") von selbst wiederholt
+; wird, die PID dieses MOBereit und seit wann gewartet wird
+Global $gNachAnmeldung = "", $gNachAnmeldungPid = 0, $gNachAnmeldungZeit = 0
 ; Einblendung: Fenster mit den Schildchen, zugehoeriges Fenster und dessen Kurzwahl-Knoepfe,
 ; Beginn des Haltens von Strg+Alt (0 = nicht gehalten), schon versucht
 Global $gEinblendung = 0, $gEinblendungWnd = 0, $gEinblendungKnoepfe = 0, $gHaltStart = 0, $gEinblendungVersucht = False
@@ -463,7 +466,8 @@ ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Praxis" Then
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Briefversand" Then
 	Exit BriefversandAuto()
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "MOBereit" Then
-	Exit MOBereit() ? 0 : 1
+	; 15.12.26: "MOBereit warten": ohne hinterlegtes Kennwort auf die Anmeldung durch den Anwender warten
+	Exit MOBereit($CmdLine[0] > 1 And $CmdLine[2] = "warten") ? 0 : 1
 ; 10.12.26: Fehlersuche: Patient oeffnen, Anwenderansicht ePA, Bildschirmfoto und Texte der Steuerelemente ablegen
 ElseIf $CmdLine[0] > 2 And $CmdLine[1] = "KarteiTastenTest" Then
 	Exit KarteiTastenTest(Int($CmdLine[2]), $CmdLine[3], ($CmdLine[0] > 3) ? $CmdLine[4] : @TempDir & "\kartei_tasten")
@@ -542,9 +546,13 @@ While 1
 	EndIf
 	; Tastensperre nie ueber das Ende der Aufgabe hinaus
 	If $gTastenSperre And $gLaeuft = "" And $gAufgabe = "" Then $gTastenSperre = False
+	; 15.12.26: nach der Anmeldung in MO die Aufgabe wiederholen, die MO gebraucht hat (s. MOStarten)
+	If $gNachAnmeldung <> "" And $gAufgabe = "" And $gLaeuft = "" Then NachAnmeldungPruefen()
 	If $gAufgabe <> "" Then
 		Local $aufgabe = $gAufgabe
 		$gAufgabe = ""
+		; eine andere Taste: die gemerkte Aufgabe nicht mehr nachholen
+		If $gNachAnmeldung <> "" And $aufgabe <> $gNachAnmeldung Then $gNachAnmeldung = ""
 		$gLaeuft = $aufgabe
 		$gLaeuftZeit = TimerInit()
 		$gMeldung = ""
@@ -11985,28 +11993,43 @@ Func MOZentrale()
 	Return $h
 EndFunc
 
-; 15.12.26: ist ein Kennwort hinterlegt (MOReiter.exe Kennwort), MO wie "MOReiter.exe MOBereit" starten und anmelden, und
-; zwar in einem eigenen Prozess (dauert bis zu einigen Minuten, der residente MOReiter bliebe sonst so lange stehen);
-; die Taste danach noch einmal druecken. Ohne Kennwort wie bisher: nur starten bzw. melden
+; 15.12.26: ueber "MOReiter.exe MOBereit warten" in einem eigenen Prozess (dauert, der residente MOReiter bliebe sonst
+; stehen): mit hinterlegtem Kennwort (MOReiter.exe Kennwort) anmelden, sonst das Anmeldefenster nach vorn holen und auf
+; den Anwender warten; die Taste danach noch einmal druecken
 Func MOStarten()
-	If KennwortLesen() <> "" Then
-		; nicht mehrfach, solange ein Start noch laeuft (MOBereit wartet bis zu [MOStart] StartSek= 240 s)
-		Static $tLetzt = 0
-		If $tLetzt And TimerDiff($tLetzt) < 240000 Then Return Meldung("Medical Office wird schon gestartet und angemeldet, bitte warten")
-		$tLetzt = TimerInit()
-		Run('"' & @AutoItExe & '"' & (@Compiled ? "" : ' "' & @ScriptFullPath & '"') & " MOBereit")
-		If @error Then Return Meldung("MOReiter MOBereit nicht gestartet")
-		Return Meldung("Medical Office wird gestartet und angemeldet, danach bitte noch einmal")
+	; nicht mehrfach, solange ein Start noch laeuft (MOBereit wartet bis zu [MOStart] StartSek= 240 s)
+	Static $tLetzt = 0
+	If $tLetzt And TimerDiff($tLetzt) < 240000 Then Return Meldung("Medical Office wird schon gestartet bzw. wartet auf die Anmeldung")
+	; 15.12.26: auch ohne Kennwort ueber "MOBereit warten": startet MO bei Bedarf und holt das Anmeldefenster nach vorn
+	Local $mitKw = (KennwortLesen() <> "")
+	Local $pid = Run('"' & @AutoItExe & '"' & (@Compiled ? "" : ' "' & @ScriptFullPath & '"') & " MOBereit warten")
+	If @error Or Not $pid Then Return Meldung("MOReiter MOBereit nicht gestartet")
+	$tLetzt = TimerInit()
+	; im residenten MOReiter: die laufende Aufgabe nach der Anmeldung von selbst wiederholen (NachAnmeldungPruefen)
+	If $gLaeuft <> "" Then
+		$gNachAnmeldung = $gLaeuft
+		$gNachAnmeldungPid = $pid
+		$gNachAnmeldungZeit = TimerInit()
+		Return Meldung($mitKw ? "Medical Office wird gestartet und angemeldet, danach geht es von selbst weiter" : _
+				"Bitte in Medical Office anmelden, danach geht es von selbst weiter")
 	EndIf
-	If ProcessExists("medoff.exe") Then Return Meldung("Medical Office nicht angemeldet")
-	Local $pfad, $pfade[4] = ["C:\medoff\medoff.exe", "C:\INDAMED\medoff.exe", "D:\medoff\medoff.exe", "D:\INDAMED\medoff.exe"]
-	For $pfad In $pfade
-		If FileExists($pfad) Then
-			Run($pfad, StringLeft($pfad, StringInStr($pfad, "\", 0, -1) - 1))
-			Return Meldung("Medical Office wird gestartet, bitte anmelden")
-		EndIf
-	Next
-	Return Meldung("Medical Office nicht gefunden")
+	Return Meldung($mitKw ? "Medical Office wird gestartet und angemeldet, danach bitte noch einmal" : _
+			"Bitte in Medical Office anmelden, danach die Taste noch einmal")
+EndFunc
+
+; 15.12.26: aus der Hauptschleife: ist das MOBereit von MOStarten fertig und MO angemeldet, die gemerkte Aufgabe
+; wiederholen; endet es ohne Anmeldung oder dauert es laenger als 7 Minuten, die Aufgabe vergessen
+Func NachAnmeldungPruefen()
+	If ProcessExists($gNachAnmeldungPid) Then
+		If TimerDiff($gNachAnmeldungZeit) > 420000 Then $gNachAnmeldung = ""
+		Return
+	EndIf
+	Local $hMO = MOZentrale()
+	If Not @error And $hMO Then
+		Protokoll("nach der Anmeldung in MO: " & $gNachAnmeldung)
+		$gAufgabe = $gNachAnmeldung
+	EndIf
+	$gNachAnmeldung = ""
 EndFunc
 
 ; virtueller Tastencode des Ue nach dem Tastaturlayout (deutsch VK_OEM_1 = 0xBA)
@@ -13953,7 +13976,10 @@ EndFunc
 ; Sekunden lang nicht, wird medoff.exe beendet. Laeuft MO (dann) nicht, wird es gestartet und angemeldet: in das
 ; Kennwortfeld des Anmeldefensters (Edit mit Kennwortzeichen bzw. [MOStart] Kennwortfeld=) kommt das mit
 ; "MOReiter.exe Kennwort" hinterlegte Kennwort, dann Enter. Exitcode 1, wenn MO danach nicht bereit ist.
-Func MOBereit()
+; 15.12.26: $warten (Aufruf "MOBereit warten", fuer Dateilese und die Tastenkuerzel, nicht fuer Briefversand/Nachtlaeufe):
+; ist kein Kennwort hinterlegt, das Anmeldefenster nach vorn holen, Cursor ins Kennwortfeld und bis [MOStart]
+; AnmeldenSek= (300) warten, bis der Anwender sich angemeldet hat
+Func MOBereit($warten = False)
 	Local $hMO = WinGetHandle($MOFenster), $hAnm, $hFeld
 	; 9.12.26: nach langem Leerlauf verliert MO die Datenbankverbindung ("Datenbank Fehler ... Server has gone away");
 	; dann Meldung bestaetigen und MO neu starten
@@ -13998,12 +14024,18 @@ Func MOBereit()
 		Run($pfad, StringLeft($pfad, StringInStr($pfad, "\", 0, -1) - 1))
 	EndIf
 	; auf Anmeldefenster oder Zentrale warten
-	Local $t2 = TimerInit(), $maxStart = Int(Einst("MOStart", "StartSek", "240")) * 1000, $angemeldet = 0, $tAnm = 0
+	Local $t2 = TimerInit(), $maxStart = Int(Einst("MOStart", "StartSek", "240")) * 1000, $angemeldet = 0, $tAnm = 0, $mensch = False
 	While TimerDiff($t2) < $maxStart
 		If Not ProcessExists("medoff.exe") Then Return MOStartLog("medoff.exe hat sich beendet") And False
 		; 8.12.26: zuerst das Anmeldefenster (TfrmMOLogin); die Zentrale ist schon vorher sichtbar
 		If MOAnmeldefenster($hAnm, $hFeld) Then
-			If $angemeldet Then
+			If $mensch Then
+				; 15.12.26: der Anwender meldet sich selbst an; Fenster wieder nach vorn, falls es nach hinten geraten ist
+				If Not WinActive($hAnm) And TimerDiff($tAnm) > 5000 Then
+					MOAnmeldungVorn($hAnm, $hFeld)
+					$tAnm = TimerInit()
+				EndIf
+			ElseIf $angemeldet Then
 				; Anmeldung noch nicht durch oder abgelehnt: nach 30 s nochmal versuchen, hoechstens 2 mal
 				If TimerDiff($tAnm) > 30000 Then
 					If $angemeldet >= 2 Then
@@ -14015,7 +14047,15 @@ Func MOBereit()
 				EndIf
 			Else
 				Local $kw = KennwortLesen()
-				If $kw = "" Then Return MOStartLog("kein Kennwort hinterlegt (MOReiter.exe Kennwort)") And False
+				If $kw = "" And Not $warten Then Return MOStartLog("kein Kennwort hinterlegt (MOReiter.exe Kennwort)") And False
+				If $kw = "" Then
+					MOStartLog("kein Kennwort hinterlegt, warte auf die Anmeldung durch den Anwender")
+					$mensch = True
+					$maxStart = TimerDiff($t2) + Int(Einst("MOStart", "AnmeldenSek", "300")) * 1000
+					MOAnmeldungVorn($hAnm, $hFeld)
+					$tAnm = TimerInit()
+					ContinueLoop
+				EndIf
 				$kw = ""
 				Sleep(1000)
 				If MOKennwortEingeben($hAnm, $hFeld) Then $angemeldet = 1
@@ -14035,6 +14075,20 @@ Func MOBereit()
 EndFunc
 
 ; 8.12.26: Kennwort ins Feld des Anmeldefensters schreiben, pruefen, dass es dort steht, dann "Anmelden" druecken
+; 15.12.26: Anmeldefenster von MO nach vorn, Cursor ins Kennwortfeld, Hinweis fuer 8 s
+Func MOAnmeldungVorn($hAnm, $hFeld)
+	WinActivate($hAnm)
+	WinWaitActive($hAnm, "", 2)
+	ControlFocus($hAnm, "", $hFeld)
+	ToolTip("Bitte in Medical Office anmelden", Default, Default, "MOReiter", 1)
+	AdlibRegister("MOAnmeldungTipWeg", 8000)
+EndFunc
+
+Func MOAnmeldungTipWeg()
+	AdlibUnRegister("MOAnmeldungTipWeg")
+	ToolTip("")
+EndFunc
+
 Func MOKennwortEingeben($hAnm, $hFeld)
 	Local $kw = KennwortLesen(), $n = StringLen($kw)
 	If $n = 0 Then Return MOStartLog("kein Kennwort hinterlegt (MOReiter.exe Kennwort)") And False

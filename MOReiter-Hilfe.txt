@@ -493,12 +493,16 @@ MOReiter.exe ePANachholen [ab] [max] [pid]
                                wartet nicht auf den Briefversand, sondern bricht ab, wenn er läuft
 MOReiter.exe MOBereit          prüft, ob Medical Office antwortet; hängt es ([MOStart] HaengtSek=, 90 s), wird es
                                beendet; läuft es nicht, wird es gestartet und mit dem hinterlegten Kennwort
-                               angemeldet. Exitcode 0 = bereit
+                               angemeldet. Exitcode 0 = bereit. "MOBereit warten": ohne hinterlegtes Kennwort das
+                               Anmeldefenster nach vorn holen und bis [MOStart] AnmeldenSek= (300 s) auf die
+                               Anmeldung durch den Anwender warten (Dateilese, Tastenkürzel; nicht Briefversand)
 MOReiter.exe Kennwort          Anmeldekennwort für Medical Office hinterlegen (verschlüsselt, nur für diesen
                                Windows-Benutzer auf diesem PC lesbar; leer = löschen)
-                               Ist es hinterlegt, startet MOReiter Medical Office auch bei den Tastenkürzeln
-                               mit Anmeldung, wenn es nicht läuft (danach die Taste noch einmal), ebenso Dateilese
-                               beim Aufruf eines Patienten (Liste der Laborwerte, Laufzettel)
+                               Braucht ein Tastenkürzel Medical Office und es läuft nicht oder wartet auf die
+                               Anmeldung, startet MOReiter es und meldet mit dem hinterlegten Kennwort an; ohne
+                               Kennwort holt es das Anmeldefenster nach vorn (Cursor im Kennwortfeld). Nach der
+                               Anmeldung läuft das Tastenkürzel von selbst weiter. Ebenso Dateilese beim Aufruf
+                               eines Patienten (Liste der Laborwerte, Laufzettel)
 Ohne Parameter bleibt MOReiter mit den Tastenkürzeln im Hintergrund.
 
 
