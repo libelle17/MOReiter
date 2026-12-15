@@ -3467,9 +3467,24 @@ Func HochladenStelle($hGrid, ByRef $x, ByRef $y)
 	If @error Then Return "Keine markierte Zeile sichtbar"
 	$y = $p[1] + $KbPfeilY
 	; den Streifen um die Suchhoehe einmal einlesen, statt jedes Pixel einzeln (je ca. 15-20 ms) abzufragen
-	If Not BildLesen($g[0] + 2, $y - 24, $g[0] + $g[2] - 18, $y + 6) Then Return "Bildschirm nicht lesbar"
-	$x = PfeilSchaft($g[0] + 4, $g[0] + $g[2] - 20, $y, $KbPfeilHell, True)
-	Local $dunkel = ($x < 0) ? PfeilSchaft($g[0] + 4, $g[0] + $g[2] - 20, $y, $KbPfeilDunkel, False) : -1
+	If Not BildLesen($g[0] + 2, $y - 27, $g[0] + $g[2] - 18, $y + 9) Then Return "Bildschirm nicht lesbar"
+	; 15.12.26: liegt die rote Quartalslinie ueber der markierten Zeile, beginnt die Markierungsfarbe ein paar Pixel tiefer
+	; und die Suchhoehe trifft das dunklere Pixel im Schaft: auch etwas darueber und darunter suchen
+	Local $dys[5] = [0, -2, 2, -3, 3], $dunkel = -1
+	$x = -1
+	For $dy In $dys
+		$x = PfeilSchaft($g[0] + 4, $g[0] + $g[2] - 20, $y + $dy, $KbPfeilHell, True)
+		If $x >= 0 Then
+			$y += $dy
+			ExitLoop
+		EndIf
+	Next
+	If $x < 0 Then
+		For $dy In $dys
+			$dunkel = PfeilSchaft($g[0] + 4, $g[0] + $g[2] - 20, $y + $dy, $KbPfeilDunkel, False)
+			If $dunkel >= 0 Then ExitLoop
+		Next
+	EndIf
 	$gBild = 0
 	If $x >= 0 Then Return ""
 	If $dunkel >= 0 Then Return "Schon in der ePA (Pfeil ist schwarz)"
@@ -12950,6 +12965,17 @@ Func EPANachholenAufruf($ab, $max, $pid)
 				If $altPid Then NachholSucheLeeren($hMO)
 				$altPid = $p
 				$patFehler = NachholPatient($hMO, $p)
+				; 15.12.26: nach einem Fehler blieb einmal das Suchfeld von MO ohne Fokus (8 Patienten hintereinander):
+				; Meldungen schliessen, Esc, ein zweiter Versuch
+				If StringInStr($patFehler, "Suchfeld") Then
+					MOMeldungenOK("ePANachholen vor 2. Versuch")
+					MetVorn($hMO)
+					Send("{ESC}")
+					Sleep(1000)
+					MOPatAuswahlSchliessen("ePANachholen vor 2. Versuch")
+					$patFehler = NachholPatient($hMO, $p)
+					If $patFehler <> "" Then $patFehler &= " (2. Versuch)"
+				EndIf
 			EndIf
 			$f = $patFehler
 			If $f = "" Then $f = NachholBrief($hMO, $p, $lt, $b[$i][2], $b[$i][3], $b, $erledigt)
