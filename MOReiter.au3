@@ -446,6 +446,10 @@ Global $gBVRtf = ""
 Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und die ePA, nicht versenden (Brief mit v)
 Global $gDropNachricht = False, $gImportProbe = False ; 15.12.26: DateiImport drop=nachricht, probe
 Global $gBVOhneEPA = False ; 15.12.26: "ohneepa": eArztbrief nicht hochladen (zu lang, s. BVePA; der Briefversand laedt die docx hoch)
+Global $gBVLtag = 0 ; 16.12.26: "ltag=<n>": schon eingefuegte, nicht verschickte Briefzeile <n> fortsetzen (s. BriefversandAblauf)
+; 16.12.26: Aufruf durch die Automatik (Briefversand, MOBereit, DateiImport, ePANachholen): Fenster ueber dem MO-Suchfeld
+; werden weggeraeumt (MOVerdeckerWeg); bei der Bedienung von Hand nicht
+Global $gAuto = False
 
 ; Aufrufe mit Parametern ("Praxis", Laufzettel-Links, Filter ...) ohne Tray-Symbol, sonst saehe es aus, als liefe
 ; MOReiter doppelt; das residente MOReiter zeigt seins von Anfang an (ein Programm mit Tastatur-Hook, das unsichtbar
@@ -466,8 +470,10 @@ ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Praxis" Then
 	Exit PraxisEinrichten() ? 0 : 1
 ; 8.12.26: automatischer Briefversand, Medical Office bereitstellen, Anmeldekennwort hinterlegen (s. BriefversandAuto)
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Briefversand" Then
+	$gAuto = True
 	Exit BriefversandAuto()
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "MOBereit" Then
+	$gAuto = True
 	; 15.12.26: "MOBereit warten": ohne hinterlegtes Kennwort auf die Anmeldung durch den Anwender warten
 	Exit MOBereit($CmdLine[0] > 1 And $CmdLine[2] = "warten") ? 0 : 1
 ; 10.12.26: Fehlersuche: Patient oeffnen, Anwenderansicht ePA, Bildschirmfoto und Texte der Steuerelemente ablegen
@@ -480,11 +486,13 @@ ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAStueck" Then
 	Exit EPAStueckAufruf()
 ; 15.12.26: Datei in die Kartei importieren (wie Ziehen aus dem Explorer), optional hochladen (DateiImportAufruf)
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "DateiImport" Then
+	$gAuto = True
 	Exit DateiImportAufruf()
 ElseIf $CmdLine[0] > 1 And $CmdLine[1] = "ePAAnsicht" Then
 	Exit EPAAnsichtAufruf(Int($CmdLine[2]), ($CmdLine[0] > 2) ? $CmdLine[3] : @TempDir & "\epa_ansicht")
 ; 14.12.26: verschickte eArztbriefe ohne ePA-Upload nachtraeglich hochladen (EPANachholenAufruf)
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "ePANachholen" Then
+	$gAuto = True
 	Exit EPANachholenAufruf(($CmdLine[0] > 1) ? $CmdLine[2] : "", ($CmdLine[0] > 2) ? Int($CmdLine[3]) : 9999, ($CmdLine[0] > 3) ? Int($CmdLine[4]) : 0)
 ; 11.12.26: Pruefaufruf: verdeckende Fenster wie "Patienteninfo" verkleinern (BVVerdeckendeVerkleinern), Exitcode = Anzahl
 ElseIf $CmdLine[0] > 0 And $CmdLine[1] = "Verkleinern" Then
@@ -12485,7 +12493,8 @@ EndFunc
 ; Verschickt wird nur per KIM: Empfaenger mit einem anderen Versandweg als [Briefversand] KIMWeg= (Regex, Vorgabe
 ; eArztbrief|KIM) werden abgehakt und in OhneKIM gemeldet; faxen kann das aufrufende Skript (z.B. ueber autofax).
 ; Rueckgabe (Exitcode): 0 versandt, 10 nichts in MO angelegt (darf wiederholt werden), 20 Brief in MO angelegt,
-; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt), 30 Probe bis vor dem Versenden gelungen,
+; aber nicht versandt (nicht automatisch wiederholen, sonst entsteht er doppelt; fortsetzen mit ltag=), 21 Fortsetzen
+; (ltag=) nicht moeglich oder Briefzeile passt nicht (von Hand), 30 Probe bis vor dem Versenden gelungen,
 ; 40 Brief in MO angelegt, aber kein KIM-Empfaenger: Briefversand abgebrochen, ePA versucht (ausser bei probe).
 ; 12.12.26: "ablegen": Brief nur in die Kartei, Briefversand abbrechen, nicht versenden, ePA versuchen; Code 50.
 ; 15.12.26: "ohneepa": den eArztbrief nicht in die ePA hochladen (ab etwa 12 Seiten haengt der Upload; Briefversand.ps1
@@ -12493,6 +12502,13 @@ EndFunc
 ; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
 ; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
 ; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
+; 16.12.26: ltag=<n>: den Brief nicht einfuegen, sondern die Briefzeile <n> fortsetzen, die ein frueherer, abgebrochener
+; Lauf schon eingefuegt hat (Code 20, z.B. Fremddialog beim Versenden). Nur, wenn sie laut medoff zu Pat_id gehoert, die
+; Eintragsart 848 hat, keinen KIM-Versand (d2dmail) hat und noch der neueste Karteieintrag des Patienten ist; sonst Code 21
+; (von Hand pruefen). Die Zeile wird wie nach dem Neustart von MO markiert (Strg+Ende, einmal hoch), der Betreff im
+; Briefversand muss ihr Text sein (BVBriefversandFertig).
+; 16.12.26: vor jedem Brief wird ein offen gebliebenes Briefversand-Fenster abgebrochen, nach jedem nicht erfolgreichen
+; ebenfalls (BVBriefversandSchliessen); Fenster ueber dem MO-Suchfeld werden weggeraeumt (MOVerdeckerWeg).
 ; Protokoll: %APPDATA%\MOReiter\Briefversand.log (Pat_id und Empfaenger, keine Patientennamen).
 
 Func BriefversandAuto()
@@ -12504,9 +12520,12 @@ Func BriefversandAuto()
 		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
 		If $CmdLine[$i] = "ablegen" Then $gBVAblegen = True
 		If $CmdLine[$i] = "ohneepa" Then $gBVOhneEPA = True
+		If StringLeft($CmdLine[$i], 5) = "ltag=" Then $gBVLtag = Number(StringTrimLeft($CmdLine[$i], 5))
 	Next
 	$gBVErgebnis.RemoveAll()
 	Local $code = BriefversandAblauf($pid, $probe)
+	; 16.12.26: kein offenes Briefversand-Fenster zuruecklassen (es liegt ueber der Zentrale und verdeckt das Suchfeld)
+	If $code <> 0 And WinExists($BriefTitel) Then BVBriefversandSchliessen("nach Code " & $code)
 	$gBVErgebnis.Item("Code") = $code
 	BriefLog("Auto Pat. " & $pid & ": Code " & $code & " " & $gBVErgebnis.Item("Grund"))
 	If $datei <> "" Then
@@ -12530,13 +12549,32 @@ Func BriefversandAblauf($pid, $probe)
 	If $pid <= 0 Then Return BVFehler(10, "keine Pat_id angegeben")
 	Local $hMO = WinGetHandle($MOFenster)
 	If @error Then Return BVFehler(10, "Medical Office nicht gefunden")
+	; 16.12.26: offen gebliebenes Briefversand-Fenster eines frueheren Laufs abbrechen
+	BVBriefversandSchliessen("vor Pat. " & $pid)
+	Local $fehler = "", $neu, $t, $dbf = False, $hBV = 0
+	If $gBVLtag > 0 Then
+		; 16.12.26: schon eingefuegte, nicht verschickte Briefzeile fortsetzen (s. Beschreibung vor BriefversandAuto)
+		$fehler = BVFortsetzenPruefen($pid, $gBVLtag, $neu)
+		If $fehler <> "" Then Return BVFehler(21, "Fortsetzen nicht moeglich: " & $fehler)
+		$gBVErgebnis.Item("Ltag") = $gBVLtag
+		$fehler = BVPatientKartei($hMO, $pid)
+		If $fehler <> "" Then Return BVFehler(10, $fehler)
+		If Not MetVorn($hMO) Then Return BVFehler(10, "Zentrale laesst sich nicht nach vorn holen")
+		$fehler = BVNeuesteZeileMarkieren($hMO, $pid)
+		If $fehler <> "" Then Return BVFehler(10, "Fortsetzen: " & $fehler)
+		BriefLog("Auto: Fortsetzen, Briefzeile " & $gBVLtag & " (neuester Eintrag) markiert, Enter")
+		$hBV = BVEnterBriefversand($hMO, $pid, $dbf)
+		If $hBV = -1 Then Return BVFehler(10, "Fortsetzen: " & $gMeldung)
+		; MO hat die Datenbankverbindung verloren: nichts geschehen, der naechste Lauf (MOBereit) startet MO neu
+		If Not $hBV And $dbf Then Return BVFehler(10, "Fortsetzen: 'Datenbank Fehler' statt Briefversand")
+	Else
 	; genau ein offener Brief dieses Patienten (sonst nimmt BriefEinfuegen womoeglich den falschen)
 	If $gBVRtf <> "" Then
 		If Not FileExists($gBVRtf) Then Return BVFehler(10, "RTF-Datei fehlt: " & $gBVRtf)
 	ElseIf BriefFensterZahl($pid) <> 1 Then
 		Return BVFehler(10, BriefFensterZahl($pid) & " offene Arztbrief-Fenster zu Pat. " & $pid & " (erwartet 1)")
 	EndIf
-	Local $fehler = BVPatientKartei($hMO, $pid)
+	$fehler = BVPatientKartei($hMO, $pid)
 	If $fehler <> "" Then Return BVFehler(10, $fehler)
 	Local $eintragsart = Int(Einst("Briefversand", "Eintragsart", "848"))
 	Local $vor = BVLtagBriefe($pid, 0, $eintragsart)
@@ -12546,7 +12584,7 @@ Func BriefversandAblauf($pid, $probe)
 	If MOOffenePatId($hMO) <> $pid Then Return BVFehler(10, "vor dem Einfuegen ist nicht mehr Pat. " & $pid & " offen")
 	Local $ok = BriefEinfuegen($gBVRtf)
 	; der neue Eintrag: genau einer, juenger als alle bisherigen
-	Local $neu, $t = TimerInit()
+	$t = TimerInit()
 	Do
 		Sleep(500)
 		$neu = BVLtagBriefe($pid, $vorNr, $eintragsart)
@@ -12563,7 +12601,7 @@ Func BriefversandAblauf($pid, $probe)
 	WEnd
 	If Not MetVorn($hMO) Then Return BVFehler(20, "Zentrale laesst sich nicht nach vorn holen")
 	Sleep(Int(Einst("Briefversand", "NachEinfuegen", "1000")))
-	Local $dbf = False, $hBV
+	$dbf = False
 	; [Briefversand] TestDBFehler=1: nur zum Testen (mit "probe"), tut beim ersten Enter so, als kaeme "Datenbank Fehler"
 	If Int(Einst("Briefversand", "TestDBFehler", "0")) = 1 And $probe Then
 		BriefLog("Auto: TestDBFehler: statt Enter wie nach 'Datenbank Fehler' weiter")
@@ -12607,6 +12645,7 @@ Func BriefversandAblauf($pid, $probe)
 					"Brief steht in der Kartei")
 		EndIf
 	EndIf
+	EndIf ; Ende Einfuegen (ohne ltag=)
 	If Not $hBV Then
 		BVFoto("keinbriefversand")
 		Return BVFehler(20, "Briefversand ging nicht auf")
@@ -14014,6 +14053,134 @@ Func BVBriefzeileWaehlen($hMO, $pid)
 	Return ""
 EndFunc
 
+; 16.12.26: fuer "Briefversand ... ltag=<n>": darf die Briefzeile $lt fortgesetzt werden? Laut medoff (nur lesend): sie
+; gehoert zu $pid, hat die Eintragsart [Briefversand] Eintragsart= (848), keinen KIM-Versand (gar kein d2dmail-Eintrag,
+; auch kein gescheiterter oder wartender) und ist noch der neueste Karteieintrag des Patienten (nur dann markieren
+; Strg+Ende und einmal hoch genau sie, wie nach dem Neustart von MO). $neu bekommt [1][2] = Zeile, Text (fuer den
+; Betreff-Vergleich in BVBriefversandFertig). "" oder der Grund
+Func BVFortsetzenPruefen($pid, $lt, ByRef $neu)
+	Local $cn = DBVerbinden("medoff")
+	If @error Then Return "medoff nicht erreichbar"
+	$gComFehler = ""
+	Local $rs = $cn.Execute("SELECT l.FPatnr, l.FEintragsart, CONVERT(l.FText USING utf8mb4)," & _
+			" (SELECT COUNT(*) FROM d2dmail d WHERE d.FReferenznr=l.FSurogat)," & _
+			" (SELECT COUNT(*) FROM ltag o WHERE o.FPatnr=l.FPatnr AND o.FSurogat>l.FSurogat)" & _
+			" FROM ltag l WHERE l.FSurogat=" & Number($lt))
+	If $gComFehler <> "" Or Not IsObj($rs) Then
+		$cn.Close
+		Return "medoff-Abfrage fehlgeschlagen"
+	EndIf
+	If $rs.EOF Then
+		$rs.Close
+		$cn.Close
+		Return "Karteizeile " & $lt & " gibt es nicht (geloescht?)"
+	EndIf
+	Local $p = Int($rs.Fields(0).Value), $art = Int($rs.Fields(1).Value), $txt = String($rs.Fields(2).Value)
+	Local $mail = Int($rs.Fields(3).Value), $spaeter = Int($rs.Fields(4).Value)
+	$rs.Close
+	$cn.Close
+	If $p <> Int($pid) Then Return "Karteizeile " & $lt & " gehoert nicht zu Pat. " & $pid
+	If $art <> Int(Einst("Briefversand", "Eintragsart", "848")) Then Return "Karteizeile " & $lt & " ist kein Brief (Eintragsart " & $art & ")"
+	If $mail > 0 Then Return "zur Karteizeile " & $lt & " gibt es schon einen KIM-Versand (d2dmail), nicht noch einmal"
+	If $spaeter > 0 Then Return $spaeter & " neuere Karteieintraege nach der Briefzeile " & $lt
+	Local $erg[1][2] = [[Number($lt), $txt]]
+	$neu = $erg
+	Return ""
+EndFunc
+
+; 16.12.26: in der Karteikarte den neuesten Eintrag markieren (Strg+Ende landet in der leeren Eingabezeile, dann einmal
+; hoch), wie nach dem Neustart von MO in BriefversandAblauf; "" oder der Grund
+Func BVNeuesteZeileMarkieren($hMO, $pid)
+	Local $hGrid = KarteiListe($hMO)
+	If Not $hGrid Then Return "Karteikarte nicht gefunden"
+	ControlFocus($hMO, "", $hGrid)
+	Sleep(200)
+	If MOOffenePatId($hMO) <> $pid Then Return "nicht mehr Pat. " & $pid & " offen"
+	If ControlGetHandle($hMO, "", ControlGetFocus($hMO)) <> $hGrid Then Return "Karteikarte hat keinen Fokus"
+	TasteEinspeisen(0x23, False, True)
+	Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+	TasteEinspeisen(0x26, False)
+	Sleep(Int(Einst("Briefversand", "ZeileWarten", "400")))
+	Return ""
+EndFunc
+
+; 16.12.26: offene Briefversand-Fenster von MO (TClientWindowForm "MEDICAL OFFICE - Briefversand") mit "Abbrechen"
+; schliessen; es wird nichts verschickt, der Brief bleibt in der Kartei. Anlass 16.12.26: nach Code 20 ("nach dem
+; Versenden noch offen", ein Fremddialog war dazwischengekommen) blieb das Fenster stehen; es gehoert der Zentrale,
+; liegt deshalb immer ueber ihr und verdeckte das Suchfeld: alle folgenden Briefe scheiterten mit Code 10.
+; Steht davor noch eine bekannte MO-Meldung, wird sie zuerst geschlossen. Anzahl der geschlossenen
+Func BVBriefversandSchliessen($wo)
+	Local $l = WinList($BriefTitel), $n = 0
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If _WinAPI_GetClassName($h) <> "TClientWindowForm" Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		MOHinweiseSchliessen($wo)
+		ControlClick($h, "", "[CLASS:TmoButtonFlat; TEXT:Abbrechen]")
+		If WinWaitClose($h, "", 5) Then
+			BriefLog("Auto: offenes Briefversand-Fenster " & $wo & " abgebrochen (nichts verschickt)")
+			$n += 1
+		Else
+			BVFoto("briefversandoffen")
+			BriefLog("Auto: offenes Briefversand-Fenster " & $wo & " laesst sich nicht abbrechen (Bildschirmfoto)")
+		EndIf
+	Next
+	Return $n
+EndFunc
+
+; 16.12.26: das Fenster, das am Punkt $x, $y (Mitte des MO-Suchfelds) liegt: "Prozess/Klasse" (ohne Titel, der kann
+; einen Patienten nennen); mit $weg wird es weggeraeumt: Briefversand-Fenster abbrechen, Patientenauswahl schliessen,
+; sonst verkleinern (WM_SYSCOMMAND SC_MINIMIZE, dann ShowWindow) und, wenn es dann noch da liegt (Menues wie das
+; Startmenue), Esc. Die Zentrale selbst wird nie angefasst. Anlass 16.12.26: stundenlang Code 10, weil der maximierte
+; Terminplaner (motermin.exe) eines nicht mehr laufenden MO, danach ein offenes Briefversand-Fenster ueber dem Suchfeld
+; lagen; ausserdem stand das Startmenue (Open-Shell) offen. Aufruf in: MOSuchfeldFokus (nur mit $gAuto)
+Func MOVerdeckerWeg($hMO, $x, $y, $weg)
+	Local $tP = DllStructCreate($tagPOINT)
+	DllStructSetData($tP, "X", $x)
+	DllStructSetData($tP, "Y", $y)
+	Local $h = _WinAPI_WindowFromPoint($tP)
+	If Not $h Then Return "kein Fenster"
+	Local $root = _WinAPI_GetAncestor($h, 2) ; GA_ROOT
+	Local $wer = _WinAPI_GetProcessName(WinGetProcess($root)) & "/" & _WinAPI_GetClassName($root)
+	If Not $weg Or $root = $hMO Then Return $wer
+	If $wer = "medoff.exe/TClientWindowForm" And StringLeft(WinGetTitle($root), StringLen($BriefTitel)) = $BriefTitel Then
+		BVBriefversandSchliessen("ueber dem Suchfeld")
+	ElseIf StringInStr($wer, "/TPatauswahlForm") Then
+		MOPatAuswahlSchliessen("ueber dem Suchfeld")
+	Else
+		_WinAPI_PostMessage($root, 0x112, 0xF020, 0) ; WM_SYSCOMMAND, SC_MINIMIZE
+		Sleep(500)
+		If _WinAPI_GetAncestor(_WinAPI_WindowFromPoint($tP), 2) = $root Then
+			WinSetState($root, "", @SW_MINIMIZE)
+			Sleep(300)
+		EndIf
+		If _WinAPI_GetAncestor(_WinAPI_WindowFromPoint($tP), 2) = $root Then
+			_WinAPI_PostMessage($root, 0x100, 0x1B, 0) ; WM_KEYDOWN Esc
+			_WinAPI_PostMessage($root, 0x101, 0x1B, 0xC0000001) ; WM_KEYUP
+			Sleep(300)
+		EndIf
+	EndIf
+	BriefLog("Auto: ueber dem MO-Suchfeld lag " & $wer & ", weggeraeumt")
+	Return $wer
+EndFunc
+
+; 16.12.26: Terminplaner (motermin.exe "show <PID von medoff.exe>") beenden, deren MO nicht mehr laeuft: er bleibt nach
+; einem Neustart von MO maximiert stehen und lag am 16.12.26 ueber dem Suchfeld der Zentrale. Anzahl der beendeten
+Func MOTerminplanerWaisen()
+	Local $wmi = ObjGet("winmgmts:\\.\root\cimv2")
+	If Not IsObj($wmi) Then Return 0
+	Local $n = 0, $l = $wmi.ExecQuery("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name='motermin.exe'")
+	For $p In $l
+		Local $m = StringRegExp(String($p.CommandLine), "(?i)\bshow\s+(\d+)", 1)
+		If @error Then ContinueLoop
+		If _WinAPI_GetProcessName(Int($m[0])) = "medoff.exe" Then ContinueLoop
+		ProcessClose($p.ProcessId)
+		MOStartLog("verwaisten Terminplaner beendet (motermin.exe " & $p.ProcessId & ", sein MO " & $m[0] & " laeuft nicht mehr)")
+		$n += 1
+	Next
+	Return $n
+EndFunc
+
 ; 9.12.26: sichtbares Briefversand-Fenster (TClientWindowForm mit Betreff-Feld) oder 0
 Func BVBriefversandFenster()
 	Local $l = WinList($BriefTitel)
@@ -14471,9 +14638,16 @@ Func MOSuchfeldFokus($hMO, ByRef $hFeld)
 			$ok = True
 			ExitLoop
 		EndIf
+		; 16.12.26: in der Automatik ab dem 2. Versuch das verdeckende Fenster wegraeumen (MOVerdeckerWeg)
+		If $gAuto And $i >= 2 And $i <= 4 Then MOVerdeckerWeg($hMO, $x, $y, True)
 		Sleep(200)
 	Next
-	If Not $ok Then Return "MO-Suchfeld ist von einem anderen Fenster verdeckt, daher kein Klick"
+	If Not $ok Then
+		; 16.12.26: welches Fenster (Prozess/Klasse) und ein Bildschirmfoto, sonst ist die Ursache spaeter nicht zu finden
+		Local $wer = MOVerdeckerWeg($hMO, $x, $y, False)
+		If $gAuto Then BVFoto("verdeckt")
+		Return "MO-Suchfeld ist von einem anderen Fenster verdeckt (" & $wer & "), daher kein Klick"
+	EndIf
 	BVKlick($x, $y)
 	Local $pidMO = 0, $tidMO = _WinAPI_GetWindowThreadProcessId($hMO, $pidMO)
 	Local $tGui = DllStructCreate("dword cbSize;dword flags;hwnd hwndActive;hwnd hwndFocus;hwnd hwndCapture;hwnd hwndMenuOwner;hwnd hwndMoveSize;hwnd hwndCaret;long rcCaret[4]")
@@ -14529,6 +14703,8 @@ Func MOBereit($warten = False)
 	EndIf
 	; 9.12.26: von einem frueheren Lauf stehen gebliebener Hinweis (z.B. "Geburtstag !!!") sperrt MO
 	MOHinweiseSchliessen("vor dem Start")
+	; 16.12.26: Terminplaner eines nicht mehr laufenden MO beenden
+	MOTerminplanerWaisen()
 	; vorbeugend: laeuft MO laenger als [MOStart] NeustartStunden= (Vorgabe 0 = nie), neu starten, bevor die
 	; Verbindung im Leerlauf verloren geht und die Meldung erst mitten im Ablauf kommt
 	Local $std = Int(Einst("MOStart", "NeustartStunden", "0")), $alter = ($std > 0) ? MOLaufzeitStunden() : -1

@@ -464,7 +464,7 @@ MOReiter.exe Praxis            fragt, was die Praxis nutzt (Labor, Zuckerportale
                                laufzettel, Einordnen) und welche praxiseigenen Werte gelten (Ablage, Kennungen,
                                Pfade), und schreibt das nach MOReiter-Praxis.ini; Kompilieren.bat ruft es auf,
                                solange es diese Datei noch nicht gibt
-MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>] [rtf=<Datei>]
+MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>] [rtf=<Datei>] [ltag=<n>]
                                automatischer Versand eines Arztbriefs (für geplante Aufgaben): der Brief kommt
                                mit rtf= aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf), sonst
                                muss er in Word/LibreOffice offen sein (Titel "..., PID <Pat_id>, Arztbrief vom ...",
@@ -482,6 +482,13 @@ MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>
                                Meldungen von MO mit nur einem Knopf "OK" (z.B. Fehler beim ePA-Upload) schließt der
                                Ablauf und MOBereit. ohneepa = den eArztbrief nicht hochladen (lange Briefe, s.
                                DateiImport)
+                               ltag=<n>: den Brief nicht einfügen, sondern die schon eingefügte, nicht verschickte
+                               Briefzeile <n> eines abgebrochenen Laufs (Code 20) fortsetzen; nur wenn sie laut
+                               Datenbank zum Patienten gehört, keinen KIM-Versand hat und der neueste Karteieintrag
+                               ist, sonst Exitcode 21 (von Hand). Vor jedem Brief und nach jedem Fehlschlag wird ein
+                               offen gebliebenes Briefversand-Fenster abgebrochen; Fenster über dem MO-Suchfeld
+                               (z.B. Terminplaner, Startmenü) räumt die Automatik weg, MOBereit beendet Terminplaner
+                               eines nicht mehr laufenden MO
 MOReiter.exe Verkleinern       verkleinert diese Fenster sofort (Exitcode = Anzahl)
 MOReiter.exe ePANachholen [ab] [max] [pid]
                                verschickte eArztbriefe ohne ePA-Upload hochladen: ab TT.MM.JJJJ (leer oder - =
