@@ -44,6 +44,8 @@
 ;                              naechstaelteren Eintrag dieses Typs (Datenbank, Spalte "Typ" per Texterkennung)
 ;            Strg+P, Strg+Umsch+P, Strg+A, Strg+I, Strg+O (alle [Aufrufe] mit {pat} oder Portal:) auch in der Tagesuebersicht, mit
 ;                              dem Patienten der markierten Zeile (aus der Statuszeile unten links)
+;                              (16.12.26: Strg+I im Filter Diagnosen der Karteikarte mit markierter Zeile geht an Medical
+;                              Office, inaktiviert dort die Diagnose; [Filter] StrgIDurch=)
 ;            Strg+Ue           ([Aufrufe] Strg+Ue=...Dateilese.exe vonmo {pat}) Einzeluebertrag des Patienten von
 ;                              Medical Office (medoff) nach quelle; meldet, wenn Dateilese damit fertig ist
 ;            Strg+Alt+Umsch+A  in der Tagesuebersicht: Maus auf die Spalte "Bereich" halten und druecken
@@ -377,6 +379,9 @@ Global $gUebertragPid = 0, $gUebertragHandle = 0, $gUebertragName = "", $gUebert
 ; [Aufrufe] Protokoll=1: jede passende Taste mit Fokus und Entscheidung nach %APPDATA%\MOReiter\Aufrufe.log
 ; (im Hook nur gesammelt, geschrieben in der Hauptschleife)
 Global $gAufrufProtokoll = False, $gProtokoll = "", $gFokusInfo = ""
+; 16.12.26: Strg+I im Filter Diagnosen (StrgIDurch): gelesene Filternamen je Pixel-Pruefsumme ihrer Beschriftung,
+; Rechteck der noch ungelesenen Beschriftung, was zuletzt gesehen wurde (Protokoll)
+Global $gFilterNamen = 0, $gStrgIBereich = 0, $gStrgIInfo = ""
 ; Beschreibung des letzten COM-Fehlers (ADODB); ohne Handler wuerde jeder COM-Fehler das Programm beenden
 Global $gComFehler = "", $gComHandler = ObjEvent("AutoIt.Error", "ComFehler")
 ; Patient (Nachname|Vorname|Geburtsdatum), den Strg+S in Smart Pix nur ueber den Nachnamen fand: ein zweites
@@ -907,6 +912,14 @@ Func HookAufgabe($vk)
 				If $gAufrufProtokoll Then Protokoll($gAufrufe[$i][0] & ": " & ($mo ? "Medical Office" : "nicht Medical Office (" & _
 						_WinAPI_GetClassName(_WinAPI_GetForegroundWindow()) & " """ & _WinAPI_GetWindowText(_WinAPI_GetForegroundWindow()) & """)") & _
 						($mo ? ", " & $gFokusInfo : "") & " -> " & (($mo And (Not $text Or $gAufrufe[$i][3] = "Datum" Or $gAufrufe[$i][3] = "Typ")) ? "Aufruf" : "durchgelassen"))
+				; 16.12.26: Strg+I im Filter "Diagnosen" der Karteikarte mit markierter Zeile: an Medical Office (inaktiviert dort
+				; die Diagnose); ist der Name des gewaehlten Filters noch nicht gelesen, erst nach der Texterkennung (StrgIFilter)
+				If $mo And Not $text And $vk = 0x49 And Not Gedrueckt(0x10) Then
+					Local $durch = StrgIDurch()
+					If $gAufrufProtokoll Then Protokoll("Strg+I: " & $gStrgIInfo)
+					If $durch = 1 Then ExitLoop
+					If $durch = -1 Then Return "StrgIFilter:" & $i
+				EndIf
 				If $mo And Not $text Then Return "Aufruf:" & $i
 				; Strg+Umsch+G=Datum und Strg+Umsch+F=Typ auch aus einem Eingabefeld (z.B. "Suchtext" der Karteikarte, wo der Cursor oft steht)
 				If $mo And ($gAufrufe[$i][3] = "Datum" Or $gAufrufe[$i][3] = "Typ") Then Return "Aufruf:" & $i
@@ -1010,6 +1023,98 @@ Func TextFokus()
 	Local $cursor = BitAND(DllStructGetData($gti, "flags"), 1) <> 0
 	$gFokusInfo = "Fokus " & ($f ? $kl : "keiner") & ($cursor ? ", Textcursor" : "")
 	Return $cursor Or ($f And StringRegExp($kl, "(?i)edit|memo|rich|combo"))
+EndFunc
+
+; 16.12.26: Strg+I in der Karteikarte an Medical Office durchlassen (dort: markierte Diagnose inaktivieren)? Ja (1), wenn
+; der gewaehlte Filter links einer aus [Filter] StrgIDurch= (Vorgabe Diagnosen) ist und in der Liste eine Zeile markiert
+; ist; nein (0); -1, wenn der Name des gewaehlten Filters noch nicht bekannt ist (dann merkt sich $gStrgIBereich das
+; Rechteck seiner Beschriftung fuer StrgIFilter). Der gewaehlte Filter ist hellblau hinterlegt wie die markierte Zeile;
+; seine Beschriftung wird an ihrer Pixel-Pruefsumme wiedererkannt ($gFilterNamen), gelesen nur einmal je Filter.
+; Im Hook, muss schnell sein: nur Pixel, keine Texterkennung. Filter-Reiter unten werden nicht erkannt (dann 0)
+; Aufruf in: HookAufgabe
+Func StrgIDurch()
+	$gStrgIInfo = "keine Karteikarte"
+	Local $namen = Einst("Filter", "StrgIDurch", "Diagnosen")
+	If StringStripWS($namen, 8) = "" Then Return 0
+	Local $hGrid = KarteiListe(_WinAPI_GetForegroundWindow())
+	If Not $hGrid Then Return 0
+	Local $markiert
+	KarteiMarkiertY($hGrid, $markiert)
+	If Not $markiert Then
+		$gStrgIInfo = "keine Zeile markiert"
+		Return 0
+	EndIf
+	; die Karteikarte (TKarteikarteForm) enthaelt links die Filter und rechts die Liste
+	Local $hForm = $hGrid
+	For $i = 1 To 6
+		$hForm = _WinAPI_GetParent($hForm)
+		If Not $hForm Or _WinAPI_GetClassName($hForm) = "TKarteikarteForm" Then ExitLoop
+	Next
+	$gStrgIInfo = "keine Filter links"
+	If Not $hForm Or _WinAPI_GetClassName($hForm) <> "TKarteikarteForm" Then Return 0
+	Local $f = WinGetPos($hForm), $g = WinGetPos($hGrid)
+	If Not IsArray($f) Or Not IsArray($g) Or $g[0] - $f[0] < 60 Then Return 0
+	Opt("PixelCoordMode", 1)
+	Local $m = PixelSearch($f[0] + 8, $g[1], $f[0] + 8, $g[1] + $g[3] - 3, $KbMarkiertFarbe, 6)
+	If @error Then
+		$gStrgIInfo = "kein Filter hinterlegt"
+		Return 0
+	EndIf
+	; Beschriftung: ab 12 Pixel rechts vom Rand bis vor die Bildlaufknoepfe rechts in der Filterleiste
+	Local $x1 = $f[0] + 12, $y1 = $m[1] + 1, $x2 = $g[0] - 24, $y2 = $m[1] + 18
+	Local $summe = PixelChecksum($x1, $y1, $x2, $y2)
+	If Not IsObj($gFilterNamen) Then $gFilterNamen = ObjCreate("Scripting.Dictionary")
+	If Not $gFilterNamen.Exists($summe) Then
+		Local $b[5] = [$x1, $y1, $x2, $y2, $summe]
+		$gStrgIBereich = $b
+		$gStrgIInfo = "Name des gewaehlten Filters noch nicht gelesen"
+		Return -1
+	EndIf
+	Local $name = $gFilterNamen.Item($summe)
+	$gStrgIInfo = "Filter """ & $name & """, Zeile markiert"
+	Return StrgIName($name, $namen) ? 1 : 0
+EndFunc
+
+; ist $name einer der Filter in $namen (Komma-getrennt; Gross/Klein und Leerzeichen egal)?
+; Aufruf in: StrgIDurch, StrgIFilter
+Func StrgIName($name, $namen)
+	Local $n = StringLower(StringStripWS($name, 8))
+	For $w In StringSplit($namen, ",", 2)
+		If $n <> "" And $n = StringLower(StringStripWS($w, 8)) Then Return True
+	Next
+	Return False
+EndFunc
+
+; 16.12.26: Strg+I, waehrend der Name des gewaehlten Filters noch unbekannt war (StrgIDurch = -1): Beschriftung lesen und
+; merken; ist es ein Filter aus [Filter] StrgIDurch=, Strg+I an Medical Office weitergeben, sonst den Aufruf Nr. $i
+; Aufruf in: Ausfuehren
+Func StrgIFilter($i)
+	Local $b = $gStrgIBereich
+	If Not IsArray($b) Then Return Aufruf($i)
+	; noch derselbe Filter wie beim Druecken?
+	If PixelChecksum($b[0], $b[1], $b[2], $b[3]) <> $b[4] Then Return Aufruf($i)
+	Local $bild = @AppDataDir & "\MOReiter\Filtername.png"
+	DirCreate(@AppDataDir & "\MOReiter")
+	_ScreenCapture_Capture($bild, $b[0], $b[1], $b[2], $b[3], False)
+	If OcrBereit() <> "" Then Return Aufruf($i)
+	Local $woerter = OcrLesen($bild)
+	Local $err = @error
+	OcrSpaeterBeenden()
+	If $err Then Return Aufruf($i)
+	Local $name = ""
+	For $w In StringSplit(StringStripCR($woerter), @LF, 2)
+		Local $t = StringSplit($w, ";", 2)
+		If UBound($t) >= 4 Then $name &= (($name = "") ? "" : " ") & $t[3]
+	Next
+	If $name = "" Then Return Aufruf($i)
+	If Not IsObj($gFilterNamen) Then $gFilterNamen = ObjCreate("Scripting.Dictionary")
+	$gFilterNamen.Item($b[4]) = $name
+	Local $durch = StrgIName($name, Einst("Filter", "StrgIDurch", "Diagnosen"))
+	If $gAufrufProtokoll Then Protokoll("Strg+I: Filter """ & $name & """ gelesen -> " & ($durch ? "an Medical Office" : "Aufruf"))
+	If Not $durch Then Return Aufruf($i)
+	If Not MOAktiv() Then Return False
+	TasteEinspeisen(0x49, False, True)
+	Return True
 EndFunc
 
 ; Alt ohne Strg gehalten (wie StrgAlt nach ModifierAus an den selbst mitverfolgten Tasten)
@@ -1521,6 +1626,7 @@ Func Ausfuehren($aufgabe)
 	; Aufruf von aussen (MOReiter.exe Labor), die Taste ist Strg+O
 	If $aufgabe = "Labor" Then Return Portal("Labor")
 	If StringLeft($aufgabe, 7) = "Aufruf:" Then Return Aufruf(Int(StringTrimLeft($aufgabe, 7)))
+	If StringLeft($aufgabe, 12) = "StrgIFilter:" Then Return StrgIFilter(Int(StringTrimLeft($aufgabe, 12)))
 	If StringLeft($aufgabe, 7) = "Portal:" Then Return Portal(StringTrimLeft($aufgabe, 7))
 	If $aufgabe = "Abhaken" Then Return Abhaken()
 	If $aufgabe = "BereichHoch" Then Return BereichWechsel(-1)

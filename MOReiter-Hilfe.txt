@@ -279,6 +279,9 @@ Strg+Alt+J; Zuckerportale nicht.
 Laufzettel (Strg+P, Strg+Umsch+P), Arztbrief (Strg+A), Einzelübertrag (Strg+Ü) und FreeCommander
 (Strg+I) gehen auch in der MO-Tagesübersicht, mit dem Patienten der markierten Zeile (wie in der
 Statuszeile unten links).
+Im Filter "Diagnosen" der Karteikarte mit markierter Zeile geht Strg+I an Medical Office (inaktiviert
+dort die Diagnose), nicht an FreeCommander ([Filter] StrgIDurch=; beim ersten Mal je Filter wird dessen
+Name per Texterkennung gelesen).
 Strg+Ü überträgt den Patienten einzeln von Medical Office (medoff) nach quelle (Dateilese vonmo, wie
 der Knopf "Übertr." der Patientenauswahl); MOReiter zeigt an der Maus, solange es läuft, danach
 2 s lang "erfolgreich" bzw. 5 s lang einen Fehler (Fehlermeldung während des Übertrags, Speichern
