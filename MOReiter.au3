@@ -1105,7 +1105,7 @@ Func StrgIFilter($i)
 	If PixelChecksum($b[0], $b[1], $b[2], $b[3]) <> $b[4] Then Return Aufruf($i)
 	Local $bild = @AppDataDir & "\MOReiter\Filtername.png"
 	DirCreate(@AppDataDir & "\MOReiter")
-	_ScreenCapture_Capture($bild, $b[0], $b[1], $b[2], $b[3], False)
+	If Not FilterBild($bild, $b[0], $b[1], $b[2], $b[3]) Then Return Aufruf($i)
 	If OcrBereit() <> "" Then Return Aufruf($i)
 	Local $woerter = OcrLesen($bild)
 	Local $err = @error
@@ -1125,6 +1125,39 @@ Func StrgIFilter($i)
 	If Not MOAktiv() Then Return False
 	TasteEinspeisen(0x49, False, True)
 	Return True
+EndFunc
+
+; 16.12.26: Bildschirmrechteck $x1,$y1 - $x2,$y2 (Beschriftung eines hinterlegten Filters) fuer die Texterkennung als
+; $datei: Graustufen, Hintergrund weiss, mit 12 Pixel weissem Rand (direkt vom Bildschirm las sie auf dem
+; hellblauen Grund "Piagnosen" bzw. "anosen", der Wortanfang am Bildrand ging verloren)
+; Aufruf in: StrgIFilter
+Func FilterBild($datei, $x1, $y1, $x2, $y2)
+	Local $hBmp = _ScreenCapture_Capture("", $x1, $y1, $x2, $y2, False)
+	If Not $hBmp Then Return False
+	_GDIPlus_Startup()
+	Local $quelle = _GDIPlus_BitmapCreateFromHBITMAP($hBmp)
+	_WinAPI_DeleteObject($hBmp)
+	Local $w = _GDIPlus_ImageGetWidth($quelle), $h = _GDIPlus_ImageGetHeight($quelle), $rand = 12
+	Local $ziel = _GDIPlus_BitmapCreateFromScan0($w + 2 * $rand, $h + 2 * $rand)
+	Local $gr = _GDIPlus_ImageGetGraphicsContext($ziel)
+	_GDIPlus_GraphicsClear($gr, 0xFFFFFFFF)
+	_GDIPlus_GraphicsDispose($gr)
+	For $y = 0 To $h - 1
+		For $x = 0 To $w - 1
+			Local $c = _GDIPlus_BitmapGetPixel($quelle, $x, $y)
+			; Helligkeit (Schrift mit ClearType farbig gesaeumt) auf Grau gestreckt: bis 60 schwarz, ab 215 (Hintergrund
+			; hellblau ca. 228) weiss; hart schwarz/weiss las die Texterkennung "Diagrosen"
+			Local $l = (BitAND(BitShift($c, 16), 0xFF) + BitAND(BitShift($c, 8), 0xFF) + BitAND($c, 0xFF)) / 3
+			Local $v = Int(($l - 60) * 255 / 155)
+			If $v < 0 Then $v = 0
+			If $v < 255 Then _GDIPlus_BitmapSetPixel($ziel, $x + $rand, $y + $rand, 0xFF000000 + $v * 0x10101)
+		Next
+	Next
+	Local $ok = _GDIPlus_ImageSaveToFile($ziel, $datei)
+	_GDIPlus_BitmapDispose($quelle)
+	_GDIPlus_BitmapDispose($ziel)
+	_GDIPlus_Shutdown()
+	Return $ok
 EndFunc
 
 ; Alt ohne Strg gehalten (wie StrgAlt nach ModifierAus an den selbst mitverfolgten Tasten)
