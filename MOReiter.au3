@@ -1060,8 +1060,9 @@ Func StrgIDurch()
 		$gStrgIInfo = "kein Filter hinterlegt"
 		Return 0
 	EndIf
-	; Beschriftung: ab 12 Pixel rechts vom Rand bis vor die Bildlaufknoepfe rechts in der Filterleiste
-	Local $x1 = $f[0] + 12, $y1 = $m[1] + 1, $x2 = $g[0] - 24, $y2 = $m[1] + 18
+	; Beschriftung: ab dem Beginn der Hinterlegung (5 Pixel vom Rand; mit 12 fehlte der Stamm des D, gelesen wurde
+	; "Piagnosen") bis vor die Bildlaufknoepfe rechts in der Filterleiste
+	Local $x1 = $f[0] + 6, $y1 = $m[1] + 1, $x2 = $g[0] - 24, $y2 = $m[1] + 18
 	Local $summe = PixelChecksum($x1, $y1, $x2, $y2)
 	If Not IsObj($gFilterNamen) Then $gFilterNamen = ObjCreate("Scripting.Dictionary")
 	If Not $gFilterNamen.Exists($summe) Then
@@ -1075,12 +1076,21 @@ Func StrgIDurch()
 	Return StrgIName($name, $namen) ? 1 : 0
 EndFunc
 
-; ist $name einer der Filter in $namen (Komma-getrennt; Gross/Klein und Leerzeichen egal)?
+; ist $name einer der Filter in $namen (Komma-getrennt; Gross/Klein und Leerzeichen egal, bei Namen ab 5 Zeichen
+; darf die Texterkennung ein Zeichen falsch gelesen haben)?
 ; Aufruf in: StrgIDurch, StrgIFilter
 Func StrgIName($name, $namen)
 	Local $n = StringLower(StringStripWS($name, 8))
+	If $n = "" Then Return False
 	For $w In StringSplit($namen, ",", 2)
-		If $n <> "" And $n = StringLower(StringStripWS($w, 8)) Then Return True
+		Local $z = StringLower(StringStripWS($w, 8))
+		If $n = $z Then Return True
+		If StringLen($z) < 5 Or StringLen($n) <> StringLen($z) Then ContinueLoop
+		Local $abw = 0
+		For $k = 1 To StringLen($z)
+			If StringMid($n, $k, 1) <> StringMid($z, $k, 1) Then $abw += 1
+		Next
+		If $abw <= 1 Then Return True
 	Next
 	Return False
 EndFunc
