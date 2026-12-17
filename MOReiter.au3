@@ -7928,7 +7928,8 @@ Func AblageMerken($s, $nach, $vor, $geb, $zeitraum = "")
 	$gAblagen[$n][7] = $zeitraum
 	$gAblagen[$n][8] = $nach & @LF & $vor & @LF & $geb
 	$gAblagen[$n][9] = $gPortalPid
-	Protokoll($s & ": warte 30 min auf ein PDF nach " & $gAblagen[$n][1] & ", Muster " & $gAblagen[$n][5])
+	Protokoll($s & ": warte 30 min auf " & ((Einst($s, "Mehrere", "0") = "1") ? "PDFs" : "ein PDF") & " nach " _
+			& $gAblagen[$n][1] & ", Muster " & $gAblagen[$n][5])
 EndFunc
 
 ; Name= : beim Verschieben so umbenennen, z.B. "{nach}, {vor}, {geb}, Glooko {TT}.{MM}.{JJJJ}.pdf";
@@ -8018,7 +8019,8 @@ Func NameMuster($name)
 EndFunc
 
 ; in der Hauptschleife alle 2 s: neues, fertig geschriebenes PDF (keine .part-Datei mehr, Groesse 3 s
-; unveraendert) verschieben; je Auftrag eines, hoechstens 30 min lang
+; unveraendert) verschieben; je Auftrag eines (mit [Portal] Mehrere=1 alle, je 30 min nach dem letzten),
+; hoechstens 30 min lang
 Func AblagenPruefen()
 	$gAblagenGeprueft = TimerInit()
 	Local $dl = DownloadOrdner(), $kandidat = False
@@ -8071,7 +8073,14 @@ Func AblagenPruefen()
 				For $j = 0 To UBound($gAblagen) - 1
 					$gAblagen[$j][3] &= $f & "|"
 				Next
-				AblageWeg($i)
+				; 17.12.26: [Portal] Mehrere=1 (Labor: oft mehrere Befunde je Abruf): Auftrag bleibt, weitere 30 min
+				; ab diesem Download; sonst ist er mit dem einen PDF erledigt
+				If Einst($gAblagen[$i][0], "Mehrere", "0") = "1" Then
+					$gAblagen[$i][2] = TimerInit()
+					$gAblagen[$i][4] = ""
+				Else
+					AblageWeg($i)
+				EndIf
 			EndIf
 			ExitLoop
 		Next
