@@ -14300,6 +14300,12 @@ Func MOVerdeckerWeg($hMO, $x, $y, $weg)
 	If Not $h Then Return "kein Fenster"
 	Local $root = _WinAPI_GetAncestor($h, 2) ; GA_ROOT
 	Local $wer = _WinAPI_GetProcessName(WinGetProcess($root)) & "/" & _WinAPI_GetClassName($root)
+	; 20.12.26: ist die Zentrale gesperrt (modaler Dialog, z.B. Quartalsinfo), liefert WindowFromPoint die Zentrale statt
+	; des Suchfelds; dann den sperrenden Dialog nennen und mit $weg bekannte schliessen (MOSperrDialogeSchliessen)
+	If $root = $hMO And Not MOFensterFrei($hMO) Then
+		If $weg And MOSperrDialogeSchliessen("ueber der Zentrale") Then Return "Zentrale gesperrt, Dialog geschlossen"
+		Return "Zentrale gesperrt durch " & MOSperrer($hMO)
+	EndIf
 	If Not $weg Or $root = $hMO Then Return $wer
 	If $wer = "medoff.exe/TClientWindowForm" And StringLeft(WinGetTitle($root), StringLen($BriefTitel)) = $BriefTitel Then
 		BVBriefversandSchliessen("ueber dem Suchfeld")
@@ -14320,6 +14326,58 @@ Func MOVerdeckerWeg($hMO, $x, $y, $weg)
 	EndIf
 	BriefLog("Auto: ueber dem MO-Suchfeld lag " & $wer & ", weggeraeumt")
 	Return $wer
+EndFunc
+
+; 20.12.26: Dialoge von medoff.exe, die die Zentrale sperren, ohne ueber dem Suchfeld zu liegen, schliessen (WM_CLOSE,
+; sonst Esc). Fensterklassen aus [MOStart] SperrDialoge= (mehrere mit |, Vorgabe "TfrmQuartalsinfo"). Anlass 19./20.12.26:
+; nach einem Neustart von MO stand die "Quartalsinfo" offen, die Zentrale war gesperrt und alle Briefe scheiterten mit
+; Code 10; MOVerdeckerWeg fasst die Zentrale nicht an. Fuer Automatik und Bedienung von Hand (nur Info-Dialoge eintragen).
+; Aufruf in: MOHinweiseSchliessen, MOSuchfeldFokus, MOVerdeckerWeg, MOBereit. Anzahl der geschlossenen
+Func MOSperrDialogeSchliessen($wo)
+	Local $kl = StringSplit(Einst("MOStart", "SperrDialoge", "TfrmQuartalsinfo"), "|"), $n = 0
+	For $j = 1 To $kl[0]
+		Local $k = StringStripWS($kl[$j], 3)
+		If $k = "" Then ContinueLoop
+		Local $l = WinList("[CLASS:" & $k & "]")
+		For $i = 1 To $l[0][0]
+			Local $h = $l[$i][1]
+			If Not BitAND(WinGetState($h), 2) Then ContinueLoop
+			If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+			WinClose($h)
+			If Not WinWaitClose($h, "", 3) Then
+				ControlSend($h, "", "", "{ESC}")
+				WinWaitClose($h, "", 2)
+			EndIf
+			If WinExists($h) And BitAND(WinGetState($h), 2) Then
+				MOStartLog("MO-Dialog " & $k & " " & $wo & " liess sich nicht schliessen")
+			Else
+				MOStartLog("MO-Dialog " & $k & " " & $wo & " geschlossen")
+				$n += 1
+			EndIf
+		Next
+	Next
+	Return $n
+EndFunc
+
+; 20.12.26: False, wenn das Fenster gesperrt ist (EnableWindow False, z.B. hinter einem modalen Dialog)
+Func MOFensterFrei($h)
+	Local $r = DllCall("user32.dll", "bool", "IsWindowEnabled", "hwnd", $h)
+	Return @error Or $r[0] <> 0
+EndFunc
+
+; 20.12.26: sichtbare, nicht gesperrte Fenster von medoff.exe, deren Besitzer die Zentrale ist, als "Klasse, Klasse"
+; (ohne Titel, der kann einen Patienten nennen); fuer die Meldung bei Code 10
+Func MOSperrer($hMO)
+	Local $l = WinList(), $s = ""
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If $h = $hMO Or Not BitAND(WinGetState($h), 2) Or Not MOFensterFrei($h) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		Local $r = DllCall("user32.dll", "hwnd", "GetWindow", "hwnd", $h, "uint", 4) ; GW_OWNER
+		If @error Or $r[0] <> $hMO Then ContinueLoop
+		$s &= ($s = "" ? "" : ", ") & _WinAPI_GetClassName($h)
+	Next
+	Return $s = "" ? "unbekannt" : $s
 EndFunc
 
 ; 16.12.26: Terminplaner (motermin.exe "show <PID von medoff.exe>") beenden, deren MO nicht mehr laeuft: er bleibt nach
@@ -14781,6 +14839,8 @@ EndFunc
 Func MOSuchfeldFokus($hMO, ByRef $hFeld)
 	$hFeld = MOSuchfeld($hMO)
 	If Not $hFeld Then Return "Suchfeld (TAlnumEdit) in der MO-Kopfleiste nicht gefunden"
+	; 20.12.26: bekannte Dialoge, die die Zentrale sperren (Quartalsinfo), auch bei der Bedienung von Hand schliessen
+	MOSperrDialogeSchliessen("vor dem Suchfeld")
 	Local $ok = False, $x = 0, $y = 0, $tPunkt = DllStructCreate($tagPOINT)
 	For $i = 1 To 5
 		WinActivate($hMO)
@@ -14939,7 +14999,11 @@ Func MOBereit($warten = False)
 			$hMO = WinGetHandle($MOFenster)
 			If Not @error And BitAND(WinGetState($hMO), 2) And FensterAntwortet($hMO) Then
 				Sleep(Int(Einst("MOStart", "Ruhe", "5000")))
-				If Not MOAnmeldefenster($hAnm, $hFeld) Then Return MOStartLog("MO bereit") Or True
+				If Not MOAnmeldefenster($hAnm, $hFeld) Then
+					; 20.12.26: nach dem Start erscheint z.B. die Quartalsinfo und sperrt die Zentrale
+					MOSperrDialogeSchliessen("nach dem Start")
+					Return MOStartLog("MO bereit") Or True
+				EndIf
 			EndIf
 		EndIf
 		Sleep(1000)
@@ -15042,6 +15106,7 @@ Func MOHinweiseSchliessen($wo, $ms = 0)
 			$n += 1
 		Next
 		$n += MOMeldungenOK($wo)
+		$n += MOSperrDialogeSchliessen($wo) ; 20.12.26
 		If $n > 0 Or TimerDiff($t) >= $ms Then ExitLoop
 		Sleep(250)
 	Until False
