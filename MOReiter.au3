@@ -452,6 +452,7 @@ Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und di
 Global $gDropNachricht = False, $gImportProbe = False ; 15.12.26: DateiImport drop=nachricht, probe
 Global $gBVOhneEPA = False ; 15.12.26: "ohneepa": eArztbrief nicht hochladen (zu lang, s. BVePA; der Briefversand laedt die docx hoch)
 Global $gBVLtag = 0 ; 16.12.26: "ltag=<n>": schon eingefuegte, nicht verschickte Briefzeile <n> fortsetzen (s. BriefversandAblauf)
+Global $gBVOhne = "" ; 22.12.26: "ohne=<Vorname Nachname>|...": diese Aerzte im Briefversand abhaken (s. BVAbgewaehlt)
 ; 16.12.26: Aufruf durch die Automatik (Briefversand, MOBereit, DateiImport, ePANachholen): Fenster ueber dem MO-Suchfeld
 ; werden weggeraeumt (MOVerdeckerWeg); bei der Bedienung von Hand nicht
 Global $gAuto = False
@@ -12657,9 +12658,11 @@ EndFunc
 ; 12.12.26: "ablegen": Brief nur in die Kartei, Briefversand abbrechen, nicht versenden, ePA versuchen; Code 50.
 ; 15.12.26: "ohneepa": den eArztbrief nicht in die ePA hochladen (ab etwa 12 Seiten haengt der Upload; Briefversand.ps1
 ; laedt dann die docx ueber "MOReiter.exe DateiImport ... hochladen" als externe Datei hoch); ePA=ausgelassen.
+; 22.12.26: ohne=<Vorname Nachname>|<Vorname Nachname>...: diese Aerzte nicht anschreiben (vom Arzt bei der Brieferstellung
+; abgewaehlt): im Briefversand abhaken, auch wenn MO sie vorschlaegt; bleibt niemand uebrig, Code 40. In Abgewaehlt gemeldet.
 ; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
 ; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
-; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, OhneKIM, ePA), fuer das aufrufende Skript.
+; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, Abgewaehlt, OhneKIM, ePA), fuer das aufrufende Skript.
 ; 16.12.26: ltag=<n>: den Brief nicht einfuegen, sondern die Briefzeile <n> fortsetzen, die ein frueherer, abgebrochener
 ; Lauf schon eingefuegt hat (Code 20, z.B. Fremddialog beim Versenden). Nur, wenn sie laut medoff zu Pat_id gehoert, die
 ; Eintragsart 848 hat, keinen KIM-Versand (d2dmail) hat und noch der neueste Karteieintrag des Patienten ist; sonst Code 21
@@ -12678,6 +12681,7 @@ Func BriefversandAuto()
 		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
 		If $CmdLine[$i] = "ablegen" Then $gBVAblegen = True
 		If $CmdLine[$i] = "ohneepa" Then $gBVOhneEPA = True
+		If StringLeft($CmdLine[$i], 5) = "ohne=" Then $gBVOhne = StringTrimLeft($CmdLine[$i], 5)
 		If StringLeft($CmdLine[$i], 5) = "ltag=" Then $gBVLtag = Number(StringTrimLeft($CmdLine[$i], 5))
 	Next
 	$gBVErgebnis.RemoveAll()
@@ -14473,11 +14477,17 @@ Func BVBriefversandFertig($hMO, $hBV, $pid, $ltagText, $probe)
 	Local $betreff = ControlGetText($hBV, "", $hBetreff)
 	If StringStripWS($betreff, 3) <> StringStripWS($ltagText, 3) Then Return "Betreff '" & $betreff & "' passt nicht zum neuen Brief-Eintrag '" & $ltagText & "'"
 	MetVorn($hBV)
-	Local $n = _GUICtrlListView_GetItemCount($lv), $gesehen = ObjCreate("Scripting.Dictionary"), $liste = "", $ab = "", $ohne = ""
+	Local $n = _GUICtrlListView_GetItemCount($lv), $gesehen = ObjCreate("Scripting.Dictionary"), $liste = "", $ab = "", $ohne = "", $abgew = ""
 	For $i = 0 To $n - 1
 		Local $name = StringStripWS(_GUICtrlListView_GetItemText($lv, $i, 0), 7)
 		Local $weg = _GUICtrlListView_GetItemText($lv, $i, 1)
 		If Not _GUICtrlListView_GetItemChecked($lv, $i) Then ContinueLoop
+		; 22.12.26: bei der Brieferstellung abgewaehlt (ohne=)
+		If BVAbgewaehlt($name) Then
+			If Not BVHakenUm($lv, $i) Then Return "Empfaenger " & ($i + 1) & " (abgewaehlt) laesst sich nicht abhaken"
+			$abgew &= (($abgew = "") ? "" : "; ") & $name & " (" & $weg & ")"
+			ContinueLoop
+		EndIf
 		Local $schl = StringLower($name)
 		If $gesehen.Exists($schl) Then
 			If Not BVHakenUm($lv, $i) Then Return "Empfaenger " & ($i + 1) & " (doppelt) laesst sich nicht abhaken"
@@ -14495,6 +14505,7 @@ Func BVBriefversandFertig($hMO, $hBV, $pid, $ltagText, $probe)
 	Next
 	$gBVErgebnis.Item("Empfaenger") = $liste
 	$gBVErgebnis.Item("Abgehakt") = $ab
+	$gBVErgebnis.Item("Abgewaehlt") = $abgew
 	$gBVErgebnis.Item("OhneKIM") = $ohne
 	If $gesehen.Count = 0 Then Return "keinKIM"
 	; Kaestchen: Empfangsbestaetigung an, Signieren aus
@@ -14506,6 +14517,18 @@ Func BVBriefversandFertig($hMO, $hBV, $pid, $ltagText, $probe)
 		Return "probe"
 	EndIf
 	Return ""
+EndFunc
+
+; 22.12.26: gehoert die Empfaengerzeile $name ("[Praxis ]Dr. med. Vorname Nachname, Strasse, PLZ Ort") zu einem der Aerzte aus
+; ohne= (gBVOhne)? Der Name muss unmittelbar vor der Anschrift stehen: im Praxisnamen davor kann auch ein Kollege genannt sein
+Func BVAbgewaehlt($name)
+	If $gBVOhne = "" Then Return False
+	For $arzt In StringSplit($gBVOhne, "|", 2)
+		$arzt = StringStripWS($arzt, 7)
+		If $arzt = "" Then ContinueLoop
+		If StringRegExp($name, "(?i)(?:^|[\s.,])\Q" & $arzt & "\E\s*,\s*(?:[^,]*,\s*)?\d{5}\b") Then Return True
+	Next
+	Return False
 EndFunc
 
 ; schaltet das Haekchen der Zeile $i per Mausklick auf das Kaestchen um (wie ein Mensch, damit MO es mitbekommt)
