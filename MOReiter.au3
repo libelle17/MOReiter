@@ -12865,13 +12865,21 @@ Func BriefversandAblauf($pid, $probe)
 		BriefLog("Auto: Versenden, zweiter Klick")
 		BVKlick($x, $y)
 	EndIf
-	If Not WinWaitClose($hBV, "", Int(Einst("Briefversand", "VersandWarten", "120"))) Then
+	; 22.12.26: ohne offenen Kassenfall (z.B. Privatpatienten) meldet MO nach dem Verschicken, auch mehrmals, "Versandziffer
+	; kann nicht abgerechnet werden": mit OK schliessen, sonst bleibt der Briefversand offen (Code 20, Zentrale gesperrt)
+	Local $tV = TimerInit(), $maxV = Int(Einst("Briefversand", "VersandWarten", "120")) * 1000
+	Do
+		MOVersandzifferOK("nach dem Versenden, Pat. " & $pid)
+		If WinWaitClose($hBV, "", 1) Then ExitLoop
+	Until TimerDiff($tV) > $maxV
+	If WinExists($hBV) Then
 		BVFoto("versand")
 		Return BVFehler(20, "Briefversand nach dem Versenden noch offen (Rueckfrage? Bildschirmfoto im Protokollordner)")
 	EndIf
 	$gBVErgebnis.Item("Grund") = "versandt"
 	; nach dem Versand: was MO noch vorn zeigt (z.B. Fax-/Druckdialog), nur protokollieren
 	Sleep(Int(Einst("Briefversand", "NachVersand", "3000")))
+	MOVersandzifferOK("nach dem Versenden, Pat. " & $pid)
 	Local $vorn = _WinAPI_GetForegroundWindow()
 	If $vorn <> $hMO Then BriefLog("Auto: nach dem Versand vorn: " & _WinAPI_GetClassName($vorn))
 	BVePA($hMO, $pid)
@@ -15129,6 +15137,7 @@ Func MOHinweiseSchliessen($wo, $ms = 0)
 			$n += 1
 		Next
 		$n += MOMeldungenOK($wo)
+		$n += MOVersandzifferOK($wo) ; 22.12.26
 		$n += MOSperrDialogeSchliessen($wo) ; 20.12.26
 		If $n > 0 Or TimerDiff($t) >= $ms Then ExitLoop
 		Sleep(250)
@@ -15159,6 +15168,27 @@ Func MOMeldungenOK($wo)
 		ControlClick($h, "", $hOK)
 		If Not WinWaitClose($h, "", 3) Then WinClose($h)
 		MOStartLog("MO-Meldung (" & $l[$i][0] & ") " & $wo & " mit OK geschlossen")
+		$n += 1
+	Next
+	Return $n
+EndFunc
+
+; 22.12.26: Meldung von medoff.exe "Versandziffer kann nicht abgerechnet werden. Es existiert kein offener KV-Abrechnungsfall."
+; (Windows-Dialog mit einem Knopf) mit OK schliessen; der Brief ist dann schon verschickt. Andere Dialoge bleiben. Nur fuer die
+; Automatik. Aufruf in: MOReiter.BriefversandAblauf, MOReiter.MOHinweiseSchliessen. Anzahl der geschlossenen
+Func MOVersandzifferOK($wo)
+	Local $l = WinList("[CLASS:#32770]"), $n = 0
+	For $i = 1 To $l[0][0]
+		Local $h = $l[$i][1]
+		If Not BitAND(WinGetState($h), 2) Then ContinueLoop
+		If _WinAPI_GetProcessName(WinGetProcess($h)) <> "medoff.exe" Then ContinueLoop
+		If Not StringInStr(ControlGetText($h, "", "[CLASS:Static; INSTANCE:1]") & "|" & ControlGetText($h, "", "[CLASS:Static; INSTANCE:2]"), _
+				"Versandziffer kann nicht abgerechnet werden") Then ContinueLoop
+		ControlGetHandle($h, "", "[CLASS:Button; INSTANCE:2]")
+		If Not @error Then ContinueLoop ; mehr als ein Knopf: nicht anfassen
+		ControlClick($h, "", "[CLASS:Button; INSTANCE:1]")
+		If Not WinWaitClose($h, "", 3) Then WinClose($h)
+		BriefLog("MO-Meldung 'Versandziffer kann nicht abgerechnet werden' " & $wo & " mit OK geschlossen")
 		$n += 1
 	Next
 	Return $n
