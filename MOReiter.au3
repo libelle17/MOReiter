@@ -452,6 +452,7 @@ Global $gBVAblegen = False ; 12.12.26: "ablegen": Brief nur in die Kartei und di
 Global $gDropNachricht = False, $gImportProbe = False ; 15.12.26: DateiImport drop=nachricht, probe
 Global $gBVOhneEPA = False ; 15.12.26: "ohneepa": eArztbrief nicht hochladen (zu lang, s. BVePA; der Briefversand laedt die docx hoch)
 Global $gBVLtag = 0 ; 16.12.26: "ltag=<n>": schon eingefuegte, nicht verschickte Briefzeile <n> fortsetzen (s. BriefversandAblauf)
+Global $gBVAnhang = "" ; 30.12.26: "anhang=<Datei>|<Datei>...": im Briefversand ueber "Ordner" anhaengen (s. BVAnhaengen)
 Global $gBVOhne = "" ; 22.12.26: "ohne=<Vorname Nachname>|...": diese Aerzte im Briefversand abhaken (s. BVAbgewaehlt)
 ; 16.12.26: Aufruf durch die Automatik (Briefversand, MOBereit, DateiImport, ePANachholen): Fenster ueber dem MO-Suchfeld
 ; werden weggeraeumt (MOVerdeckerWeg); bei der Bedienung von Hand nicht
@@ -12660,6 +12661,8 @@ EndFunc
 ; laedt dann die docx ueber "MOReiter.exe DateiImport ... hochladen" als externe Datei hoch); ePA=ausgelassen.
 ; 22.12.26: ohne=<Vorname Nachname>|<Vorname Nachname>...: diese Aerzte nicht anschreiben (vom Arzt bei der Brieferstellung
 ; abgewaehlt): im Briefversand abhaken, auch wenn MO sie vorschlaegt; bleibt niemand uebrig, Code 40. In Abgewaehlt gemeldet.
+; 30.12.26: anhang=<Datei>|<Datei>...: diese Dateien (Laborbefunde des Patienten) im Briefversand ueber "Ordner" anhaengen;
+; laesst sich eine nicht anhaengen, wird nicht versandt (Code 20). Zahl der Anhaenge in Anhaenge gemeldet.
 ; 11.12.26: rtf=<Datei>: Brieftext aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf) in die Zwischenablage,
 ; dann muss der Brief nicht in Word bzw. LibreOffice offen sein (ein haengendes LibreOffice blockierte sonst alles).
 ; ergebnis=<Datei>: Zeilen Schluessel=Wert (Code, Grund, Ltag, Empfaenger, Abgehakt, Abgewaehlt, OhneKIM, ePA), fuer das aufrufende Skript.
@@ -12681,6 +12684,7 @@ Func BriefversandAuto()
 		If StringLeft($CmdLine[$i], 4) = "rtf=" Then $gBVRtf = StringTrimLeft($CmdLine[$i], 4)
 		If $CmdLine[$i] = "ablegen" Then $gBVAblegen = True
 		If $CmdLine[$i] = "ohneepa" Then $gBVOhneEPA = True
+		If StringLeft($CmdLine[$i], 7) = "anhang=" Then $gBVAnhang = StringTrimLeft($CmdLine[$i], 7)
 		If StringLeft($CmdLine[$i], 5) = "ohne=" Then $gBVOhne = StringTrimLeft($CmdLine[$i], 5)
 		If StringLeft($CmdLine[$i], 5) = "ltag=" Then $gBVLtag = Number(StringTrimLeft($CmdLine[$i], 5))
 	Next
@@ -14519,12 +14523,94 @@ Func BVBriefversandFertig($hMO, $hBV, $pid, $ltagText, $probe)
 	; Kaestchen: Empfangsbestaetigung an, Signieren aus
 	If Not BVKaestchen($hBV, "Empfangsbest" & ChrW(228) & "tigung anfordern", True) Then Return "Empfangsbestaetigung laesst sich nicht anhaken"
 	If Not BVKaestchen($hBV, "eArztbrief signieren mit eHBA", False) Then Return "Signieren laesst sich nicht abschalten"
+	; 30.12.26: Laborbefunde anhaengen
+	If $gBVAnhang <> "" Then
+		Local $anh = BVAnhaengen($hBV)
+		If $anh <> "" Then Return $anh
+	EndIf
 	If MOOffenePatId($hMO) <> $pid Then Return "im Briefversand ist nicht mehr Pat. " & $pid & " offen"
 	If $probe Then
 		BVFoto("probe")
 		Return "probe"
 	EndIf
 	Return ""
+EndFunc
+
+; 30.12.26: die Dateien aus anhang= (gBVAnhang) einzeln anhaengen: Klick auf "Ordner", im Windows-Dialog von medoff.exe
+; (#32770 mit Dateinamenfeld) den ganzen Pfad eintragen, Enter-Knopf; "" oder der Grund, warum es nicht ging
+Func BVAnhaengen($hBV)
+	Local $n = 0, $vorher = BVAnhangZahl($hBV)
+	For $datei In StringSplit($gBVAnhang, "|", 2)
+		If $datei = "" Then ContinueLoop
+		$n += 1
+		If Not FileExists($datei) Then Return "Anhang " & $n & " nicht gefunden"
+		If Not MetVorn($hBV) Then Return "Anhang " & $n & ": Briefversand nicht vorn"
+		Local $x, $y
+		If Not BriefZiel($hBV, "Ordner", $x, $y) Then Return "Knopf Ordner nicht gefunden"
+		BVKlick($x, $y)
+		Local $hD = BVDateiDialog($hBV, 10000)
+		If Not $hD Then
+			BVFoto("anhang")
+			Return "Anhang " & $n & ": Dateiauswahl ging nicht auf"
+		EndIf
+		ControlSetText($hD, "", "[CLASS:Edit; INSTANCE:1]", $datei)
+		Sleep(300)
+		If ControlGetText($hD, "", "[CLASS:Edit; INSTANCE:1]") <> $datei Then
+			WinClose($hD)
+			Return "Anhang " & $n & ": Pfad liess sich nicht eintragen"
+		EndIf
+		; Knopf mit der Nummer 1 (IDOK) = "Oeffnen"
+		ControlClick($hD, "", "[CLASS:Button; ID:1]")
+		If Not WinWaitClose($hD, "", 15) Then
+			BVFoto("anhang")
+			; womoeglich eine Rueckfrage des Dialogs ("Datei nicht gefunden"): beide schliessen
+			Local $hM = _WinAPI_GetLastActivePopup($hD)
+			If $hM And $hM <> $hD Then WinClose($hM)
+			WinClose($hD)
+			Return "Anhang " & $n & ": Dateiauswahl blieb offen"
+		EndIf
+		Sleep(Int(Einst("Briefversand", "NachAnhang", "1500")))
+		If Not WinExists($hBV) Then Return "nach Anhang " & $n & " ist der Briefversand zu"
+	Next
+	MetVorn($hBV)
+	; steht wirklich jede Datei in der Anhangliste (und sonst nichts Neues)?
+	Local $nachher = BVAnhangZahl($hBV)
+	BriefLog("Auto: " & $n & " Anhaenge gewaehlt, Anhangliste vorher " & $vorher & ", nachher " & $nachher)
+	If $vorher < 0 Or $nachher <> $vorher + $n Then
+		BVFoto("anhang")
+		Return "Anhangliste zeigt " & $nachher & " statt " & ($vorher + $n) & " Anhaenge"
+	EndIf
+	$gBVErgebnis.Item("Anhaenge") = $n
+	Return ""
+EndFunc
+
+; Dateiauswahl von medoff.exe (#32770 mit Dateinamenfeld, nicht irgendeine Meldung) oder 0 nach $ms
+Func BVDateiDialog($hBV, $ms)
+	Local $t = TimerInit(), $pid = WinGetProcess($hBV)
+	Do
+		Local $l = WinList("[CLASS:#32770]")
+		For $i = 1 To $l[0][0]
+			If Not BitAND(WinGetState($l[$i][1]), 2) Or WinGetProcess($l[$i][1]) <> $pid Then ContinueLoop
+			If ControlGetHandle($l[$i][1], "", "[CLASS:Edit; INSTANCE:1]") = "" Then ContinueLoop
+			If ControlGetHandle($l[$i][1], "", "[CLASS:Button; ID:1]") <> "" Then Return $l[$i][1]
+		Next
+		Sleep(200)
+	Until TimerDiff($t) > $ms
+	Return 0
+EndFunc
+
+; Zahl der Eintraege in der Anhangliste (ListView rechts unter dem Knopf "Ordner", nicht die Empfaengerliste links); -1 = nicht gefunden
+Func BVAnhangZahl($hBV)
+	Local $h = TextControl($hBV, "Ordner"), $l = _WinAPI_EnumChildWindows($hBV)
+	If Not $h Or Not IsArray($l) Then Return -1
+	Local $po = WinGetPos($h)
+	For $i = 1 To $l[0][0]
+		If Not StringInStr($l[$i][1], "ListView") Then ContinueLoop
+		Local $p = WinGetPos($l[$i][0])
+		If @error Or $p[1] < $po[1] Or $p[0] + $p[2] < $po[0] + $po[2] Then ContinueLoop
+		Return _GUICtrlListView_GetItemCount($l[$i][0])
+	Next
+	Return -1
 EndFunc
 
 ; 22.12.26: gehoert die Empfaengerzeile $name ("[Praxis ]Dr. med. Vorname Nachname, Strasse, PLZ Ort") zu einem der Aerzte aus

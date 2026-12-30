@@ -469,6 +469,7 @@ MOReiter.exe Praxis            fragt, was die Praxis nutzt (Labor, Zuckerportale
                                Pfade), und schreibt das nach MOReiter-Praxis.ini; Kompilieren.bat ruft es auf,
                                solange es diese Datei noch nicht gibt
 MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>] [rtf=<Datei>] [ltag=<n>] [ohne=<Ärzte>]
+             [anhang=<Dateien>]
                                automatischer Versand eines Arztbriefs (für geplante Aufgaben): der Brief kommt
                                mit rtf= aus dieser RTF-Datei (z.B. von soffice --headless --convert-to rtf), sonst
                                muss er in Word/LibreOffice offen sein (Titel "..., PID <Pat_id>, Arztbrief vom ...",
@@ -488,6 +489,9 @@ MOReiter.exe Briefversand <Pat_id> [probe] [ablegen] [ohneepa] [ergebnis=<Datei>
                                DateiImport)
                                ohne=<Vorname Nachname>|...: diese Ärzte im Briefversand abhaken, auch wenn Medical
                                Office sie vorschlägt; bleibt kein Empfänger, Exitcode 40
+                               anhang=<Datei>|<Datei>...: Dateien (z.B. Laborbefunde) im Briefversand über
+                               "Ordner" anhängen; stehen danach nicht alle in der Anhangliste, wird nicht
+                               versandt (Exitcode 20)
                                ltag=<n>: den Brief nicht einfügen, sondern die schon eingefügte, nicht verschickte
                                Briefzeile <n> eines abgebrochenen Laufs (Code 20) fortsetzen; nur wenn sie laut
                                Datenbank zum Patienten gehört, keinen KIM-Versand hat und der neueste Karteieintrag
