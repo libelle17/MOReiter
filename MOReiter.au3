@@ -12601,15 +12601,16 @@ Func BmpMODatei($fs, $jahr)
 	Return ""
 EndFunc
 
-; im FreeCommander markierte Dateien (Alt+Einfg: Pfad und Name in die Zwischenablage, je Zeile eine); die Zwischenablage
-; kommt danach zurueck; @error, wenn keine
-; 31.12.26: kommt damit keine Datei (gemeldet fuer die linke Seite), ein zweiter Versuch mit Strg+C (Dateiliste in der
-; Zwischenablage, ClipGet liefert deren Pfade); was herauskam, steht ohne Dateinamen im Protokoll ([Aufrufe] Protokoll=1)
+; im FreeCommander markierte Dateien; die Zwischenablage kommt danach zurueck; @error, wenn keine
+; 31.12.26: zuerst mit Strg+C (Dateiliste in der Zwischenablage, ClipGet liefert deren Pfade), kommt damit keine Datei, mit
+; Alt+Einfg (Pfad und Name als Text, je Zeile eine). Gemessen je 10mal: Strg+C immer, im Mittel 170 ms, Alt+Einfg rechts
+; 8mal, links 5mal, sonst nichts, im Mittel 134 bzw. 143 ms. Was herauskam, steht ohne Dateinamen im Protokoll
+; ([Aufrufe] Protokoll=1)
 Func BmpFCAuswahl()
 	Local $erg[0], $alt = AblageSichern(), $altOk = Not @error, $prot = ""
 	For $versuch = 1 To 2
 		ClipPut("")
-		If $versuch = 1 Then
+		If $versuch = 2 Then
 			; Alt+Einfg als eigene Eingabe (am Hook vorbei), Einfg mit KEYEVENTF_EXTENDEDKEY (sonst Ziffernblock-0)
 			DllCall("user32.dll", "none", "keybd_event", "byte", 0xA4, "byte", 0x38, "dword", 0, "ulong_ptr", $Kennung)
 			DllCall("user32.dll", "none", "keybd_event", "byte", 0x2D, "byte", 0x52, "dword", 1, "ulong_ptr", $Kennung)
@@ -12619,8 +12620,8 @@ Func BmpFCAuswahl()
 			TasteEinspeisen(0x43, False, True) ; Strg+C
 		EndIf
 		Local $t = TimerInit(), $s = "", $zeilen = 0
-		While TimerDiff($t) < 1500
-			Sleep(50)
+		While TimerDiff($t) < 1000
+			Sleep(20)
 			$s = ClipGet()
 			If $s <> "" Then ExitLoop
 		WEnd
@@ -12632,7 +12633,7 @@ Func BmpFCAuswahl()
 			ReDim $erg[UBound($erg) + 1]
 			$erg[UBound($erg) - 1] = $d
 		Next
-		$prot &= (($versuch = 1) ? "Alt+Einfg" : "; Strg+C") & " " & $zeilen & " Zeilen, " & UBound($erg) & " Dateien nach " & Round(TimerDiff($t)) & " ms"
+		$prot &= (($versuch = 1) ? "Strg+C" : "; Alt+Einfg") & " " & $zeilen & " Zeilen, " & UBound($erg) & " Dateien nach " & Round(TimerDiff($t)) & " ms"
 		If UBound($erg) Then ExitLoop
 	Next
 	If $altOk Then AblageZurueck($alt)
