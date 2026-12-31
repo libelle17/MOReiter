@@ -110,6 +110,8 @@
 ;                              am rechten Rand die dort wirksamen Aufrufe ({pat} und Portal:, z.B. Strg+P, Strg+O)
 ;                              und Strg+Alt+D;
 ;                              Briefversand: die Buchstaben an den Klickstellen
+;                              31.12.26: Mausklick auf ein Schildchen loest dessen Aktion aus (Strg+Alt darf gehalten bleiben;
+;                              Zuckerportale: Doppelklick = auch herunterladen, wie zweimal tippen)
 ;            Die Tasten werden per Tastatur-Hook abgefangen (nicht per HotKeySet), weil nur so linkes Alt
 ;            von AltGr unterschieden werden kann: AltGr kommt als linke Strg + rechte Alt an und bleibt
 ;            unberuehrt, so dass AltGr+2 3 7 8 9 0 sz weiterhin hoch2 hoch3 { [ ] } \ liefern.
@@ -352,6 +354,9 @@ Global $gEinblendung = 0, $gEinblendungWnd = 0, $gEinblendungKnoepfe = 0, $gHalt
 Const $defDoppelEinblendung = 700, $defEinblendungDauer = 5000
 Global $gTippBeginn = 0, $gTippSauber = False, $gTippErst = 0, $gDoppelEinblendung = $defDoppelEinblendung, _
 		$gEinblendungFest = 0, $gFestWnd = 0
+; 31.12.26: Mausklick auf ein Schildchen (SchildKlick): je Schildchen [Control-ID, Aufgabe]; angeklickte Aufgabe, die auf das
+; Loslassen der Maustaste wartet, und das Fenster, zu dem sie gehoert; $gDoppelKlick: $gDoppelAufgabe stammt von einem Klick
+Global $gSchilder[0][2], $gKlickAufgabe = "", $gKlickWnd = 0, $gDoppelKlick = False
 ; Tastatur-Hook: der Rueckruf merkt sich nur die Aufgabe, ausgefuehrt wird sie in der Hauptschleife,
 ; weil Windows einen Hook, der zu lange braucht, stillschweigend abhaengt
 Global $gHook = 0, $gAufgabe = "", $gGehalten = 0, $gGehaltenZeit = 0
@@ -539,6 +544,9 @@ AdlibRegister("NeustartPruefen", 250)
 ; 6.12.26: Patient im vorderen FreeCommander/Explorer fuer Alt+Buchstabe merken
 FCTitelEinstellen()
 AdlibRegister("FremdPruefen", 300)
+; 31.12.26: Mausklick auf die Schildchen der Einblendung
+GUIRegisterMsg($WM_COMMAND, "SchildKlick")
+GUIRegisterMsg($WM_MOUSEACTIVATE, "SchildNichtAktivieren")
 ; 9.12.26: Explorer- und FreeCommander-Fenster mit Patientenordnern nach [Dokumente] ExplorerZu= Minuten schliessen,
 ; gleich wer sie geoeffnet hat
 AdlibRegister("DokFensterZu", 60000)
@@ -564,9 +572,17 @@ While 1
 	EndIf
 	; 6.12.26: Zuckerportal nur einmal getippt: nach der Doppeltipp-Zeit nur zeigen
 	If $gDoppelAufgabe <> "" And $gAufgabe = "" And TimerDiff($gDoppelZeit) > $gDoppelMs Then
-		$gAufgabe = $gDoppelAufgabe
+		If $gDoppelKlick Then
+			$gKlickAufgabe = $gDoppelAufgabe
+		Else
+			$gAufgabe = $gDoppelAufgabe
+		EndIf
 		$gDoppelAufgabe = ""
+		$gDoppelKlick = False
 	EndIf
+	; 31.12.26: angeklicktes Schildchen, sobald die Maustaste los ist (1, 2 = linke, rechte Taste, evtl. vertauscht); sonst kaeme
+	; das Loslassen nach dem Ausblenden im Fenster darunter an und stoerte eigene Mausklicks der Aufgabe
+	If $gKlickAufgabe <> "" And $gAufgabe = "" And Not (Gedrueckt(1) Or Gedrueckt(2)) Then SchildAusloesen()
 	; Tastensperre nie ueber das Ende der Aufgabe hinaus
 	If $gTastenSperre And $gLaeuft = "" And $gAufgabe = "" Then $gTastenSperre = False
 	; 15.12.26: nach der Anmeldung in MO die Aufgabe wiederholen, die MO gebraucht hat (s. MOStarten)
@@ -837,6 +853,7 @@ Func TastenHook($nCode, $wParam, $lParam)
 				; 6.12.26: Zuckerportal (Strg+L ..., Strg+Z; ausserhalb von Medical Office Alt+Umsch+L ...): der erste Tipp
 				; wartet auf einen zweiten (Hauptschleife); kommt er rechtzeitig, wird auch heruntergeladen
 				If DoppelBar($aufgabe) Then
+					$gDoppelKlick = False
 					$gGehalten = $vk
 					$gGehaltenZeit = TimerInit()
 					If $gDoppelAufgabe = $aufgabe And TimerDiff($gDoppelZeit) <= $gDoppelMs Then
@@ -1263,6 +1280,8 @@ EndFunc
 ; blendet nach $defEinblendung ms Halten von Strg+Alt (ohne Umschalt) die Nummern ein, beim
 ; Loslassen wieder aus; je Halten nur ein Versuch, weil die Knopfsuche Zeit kostet
 Func EinblendungPruefen()
+	; 31.12.26: Schildchen angeklickt: stehen lassen, bis die Maustaste los bzw. die Zeit fuer den Doppelklick um ist
+	If $gKlickAufgabe <> "" Or ($gDoppelKlick And $gDoppelAufgabe <> "") Then Return
 	; 9.12.26: nach Doppeltipp von Strg+Alt stehen die Schildchen ohne Halten, bis EinblendungDauer um ist, eine Taste
 	; gedrueckt wurde oder ein anderes Fenster vorn ist (Strg+Alt+Taste blendet sie in Ausfuehren ohnehin aus)
 	If $gEinblendungFest Then
@@ -1299,28 +1318,31 @@ Func EinblendungPruefen()
 EndFunc
 
 ; Schildchen "Nummer Taste" links an jeder Diagnose-Kurzwahl bzw. an jedem Filter der Kartei; ein
-; einziges durchsichtiges, nicht anklickbares Fenster (Farbschluessel Magenta) ueber dem Zielfenster
+; einziges durchsichtiges Fenster (Farbschluessel Magenta) ueber dem Zielfenster
+; 31.12.26: die Schildchen sind anklickbar (SchildKlick), daher ohne $WS_EX_TRANSPARENT; auf den durchsichtigen Flaechen gehen
+; Klicks wegen des Farbschluessels weiter an das Fenster darunter
 Func EinblendungZeigen()
-	; $pos: linker Rand des Schildchens, Mitte y, Text, Mitte x (-1: linksbuendig angesetzt)
-	Local $hWnd = _WinAPI_GetForegroundWindow(), $pos[0][4]
+	; $pos: linker Rand des Schildchens, Mitte y, Text, Mitte x (-1: linksbuendig angesetzt), Aufgabe bei Mausklick
+	Local $hWnd = _WinAPI_GetForegroundWindow(), $pos[0][5]
 	If BriefAktiv() Then
 		BriefPositionen($hWnd, $pos)
 	ElseIf DiagAktiv() Then
 		Local $k = DiagKnoepfe($hWnd)
 		If IsArray($k) Then
 			$gEinblendungKnoepfe = $k
-			ReDim $pos[UBound($k)][4]
+			ReDim $pos[UBound($k)][5]
 			For $i = 0 To UBound($k) - 1
 				$pos[$i][0] = $k[$i][3] + 2
 				$pos[$i][1] = $k[$i][1]
 				$pos[$i][2] = NummerText($i)
 				$pos[$i][3] = -1
+				$pos[$i][4] = "Diagnose:" & $i
 			Next
 		EndIf
 		; S (Diagnosesuche) am Suchfeld
-		KnopfPos($pos, DiagSuchfeld($hWnd), "S")
+		KnopfPos($pos, DiagSuchfeld($hWnd), "S", "Diagnosesuche")
 	ElseIf _WinAPI_GetClassName($hWnd) = $DiagKlasse2 Then
-		KnopfPos($pos, DiagControl($hWnd, "TAlnumMemo", True), "S")
+		KnopfPos($pos, DiagControl($hWnd, "TAlnumMemo", True), "S", "Diagnosesuche")
 	ElseIf EditorAktiv() Then
 		EditorPositionen($hWnd, $pos)
 	ElseIf KatalogAktiv() Then
@@ -1337,19 +1359,23 @@ Func EinblendungZeigen()
 	Local $f = WinGetPos($hWnd)
 	If @error Then Return
 	Local $g = GUICreate("MOReiter-Einblendung", $f[2], $f[3], $f[0], $f[1], $WS_POPUP, _
-			BitOR($WS_EX_LAYERED, $WS_EX_TRANSPARENT, $WS_EX_TOOLWINDOW, $WS_EX_TOPMOST, $WS_EX_NOACTIVATE))
+			BitOR($WS_EX_LAYERED, $WS_EX_TOOLWINDOW, $WS_EX_TOPMOST, $WS_EX_NOACTIVATE))
 	GUISetBkColor(0xFF00FF, $g)
 	; 1 = LWA_COLORKEY: Magenta ist durchsichtig
 	DllCall("user32.dll", "bool", "SetLayeredWindowAttributes", "hwnd", $g, "dword", 0xFF00FF, "byte", 255, "dword", 1)
+	ReDim $gSchilder[$n][2]
 	For $i = 0 To $n - 1
 		Local $t = $pos[$i][2]
 		; mehrzeilig (@LF im Text): Mitte y bleibt; $SS_CENTERIMAGE liesse nur eine Zeile zu
 		Local $zeilen = UBound(StringSplit($t, @LF, 2))
-		GUICtrlCreateLabel($t, $pos[$i][0] - $f[0], $pos[$i][1] - $f[1] - 8 * $zeilen, SchildBreite($t), 16 * $zeilen, _
-				($zeilen > 1) ? $SS_CENTER : BitOR($SS_CENTER, $SS_CENTERIMAGE))
+		$gSchilder[$i][0] = GUICtrlCreateLabel($t, $pos[$i][0] - $f[0], $pos[$i][1] - $f[1] - 8 * $zeilen, SchildBreite($t), 16 * $zeilen, _
+				BitOR($SS_NOTIFY, $SS_CENTER, ($zeilen > 1) ? 0 : $SS_CENTERIMAGE))
+		$gSchilder[$i][1] = $pos[$i][4]
 		GUICtrlSetBkColor(-1, 0xFFE45C)
 		GUICtrlSetColor(-1, 0x000000)
 		GUICtrlSetFont(-1, 8.5, 700, 0, "Segoe UI")
+		; 0 = Hand
+		If $pos[$i][4] <> "" Then GUICtrlSetCursor(-1, 0)
 	Next
 	GUISetState(@SW_SHOWNOACTIVATE, $g)
 	$gEinblendung = $g
@@ -1365,6 +1391,65 @@ Func EinblendungWeg()
 	$gEinblendung = 0
 	$gEinblendungWnd = 0
 	$gEinblendungKnoepfe = 0
+	ReDim $gSchilder[0][2]
+EndFunc
+
+; 31.12.26: Mausklick auf ein Schildchen der Einblendung: dessen Aufgabe merken, ausgefuehrt wird sie in der Hauptschleife
+; (SchildAusloesen). Bei Zuckerportalen wartet der erste Klick wie der erste Tipp auf einen zweiten (dann auch herunterladen)
+; Aufruf in: WM_COMMAND (GUIRegisterMsg)
+Func SchildKlick($hWnd, $iMsg, $wParam, $lParam)
+	#forceref $iMsg, $lParam
+	If Not $gEinblendung Or $hWnd <> $gEinblendung Then Return $GUI_RUNDEFMSG
+	; 0 = STN_CLICKED, 1 = STN_DBLCLK (kommt statt des zweiten STN_CLICKED)
+	If BitAND(BitShift($wParam, 16), 0xFFFF) > 1 Or $gKlickAufgabe <> "" Or $gAufgabe <> "" Or $gLaeuft <> "" Then Return $GUI_RUNDEFMSG
+	Local $id = BitAND($wParam, 0xFFFF), $a = ""
+	For $i = 0 To UBound($gSchilder) - 1
+		If $gSchilder[$i][0] = $id Then $a = $gSchilder[$i][1]
+	Next
+	If $a = "" Then Return $GUI_RUNDEFMSG
+	$gKlickWnd = $gEinblendungWnd
+	If Not DoppelBar($a) Then
+		; ein noch auf den zweiten Klick wartendes anderes Schildchen gilt nicht mehr
+		$gDoppelAufgabe = ""
+		$gDoppelKlick = False
+		$gKlickAufgabe = $a
+	ElseIf $gDoppelAufgabe = $a And TimerDiff($gDoppelZeit) <= $gDoppelMs Then
+		$gDoppelAufgabe = ""
+		$gDoppelKlick = False
+		$gKlickAufgabe = "Doppelt:" & $a
+	Else
+		$gDoppelAufgabe = $a
+		$gDoppelZeit = TimerInit()
+		$gDoppelKlick = True
+	EndIf
+	Return $GUI_RUNDEFMSG
+EndFunc
+
+; 31.12.26: der Klick auf ein Schildchen soll das Zielfenster nicht aus dem Vordergrund nehmen
+; Aufruf in: WM_MOUSEACTIVATE (GUIRegisterMsg)
+Func SchildNichtAktivieren($hWnd, $iMsg, $wParam, $lParam)
+	#forceref $iMsg, $wParam, $lParam
+	; 3 = MA_NOACTIVATE
+	If $gEinblendung And $hWnd = $gEinblendung Then Return 3
+	Return $GUI_RUNDEFMSG
+EndFunc
+
+; 31.12.26: Aufgabe des angeklickten Schildchens an die Hauptschleife geben, als waere seine Taste gedrueckt worden
+; Aufruf in: Hauptschleife
+Func SchildAusloesen()
+	Local $a = $gKlickAufgabe
+	$gKlickAufgabe = ""
+	$gEinblendungFest = 0
+	$gFestWnd = 0
+	; Strg+Alt sind beim Klicken meist noch gehalten: fuer die Aufgabe loslassen
+	ModifierAus()
+	If $gKlickWnd And _WinAPI_GetForegroundWindow() <> $gKlickWnd Then
+		WinActivate($gKlickWnd)
+		If Not WinWaitActive($gKlickWnd, "", 1) Then Return
+	EndIf
+	; wie im Hook: die naechste Taste waehlt P bzw. K
+	If $a = "MetforminWahl" Then $gMetWarten = TimerInit()
+	$gAufgabe = $a
 EndFunc
 
 ; Beschriftung fuer Filter bzw. Diagnose-Kurzwahl Nr. $i: Ziffernblock-Nummer (ab 0), dahinter die
@@ -1384,8 +1469,8 @@ Func SchildBreite($t)
 EndFunc
 
 ; haengt ein Schildchen mittig ueber dem Bildschirmpunkt $x,$y an $pos an; wirken zwei Tasten auf
-; dieselbe Stelle, kommen sie auf ein gemeinsames Schildchen
-Func PosDazu(ByRef $pos, $x, $y, $text)
+; dieselbe Stelle, kommen sie auf ein gemeinsames Schildchen (ein Mausklick darauf loest die erste aus)
+Func PosDazu(ByRef $pos, $x, $y, $text, $aufgabe)
 	Local $n = UBound($pos)
 	For $i = 0 To $n - 1
 		If $pos[$i][3] >= 0 And Abs($pos[$i][3] - $x) <= 4 And Abs($pos[$i][1] - $y) <= 4 Then
@@ -1394,11 +1479,12 @@ Func PosDazu(ByRef $pos, $x, $y, $text)
 			Return
 		EndIf
 	Next
-	ReDim $pos[$n + 1][4]
+	ReDim $pos[$n + 1][5]
 	$pos[$n][0] = $x - Int(SchildBreite($text) / 2)
 	$pos[$n][1] = $y
 	$pos[$n][2] = $text
 	$pos[$n][3] = $x
+	$pos[$n][4] = $aufgabe
 EndFunc
 
 ; Medical Office Hauptfenster: K, L, P an den Reitern, auf die sie jetzt wirken, Z am Pfeil neben
@@ -1408,20 +1494,20 @@ Func MOPositionen($hWnd, ByRef $pos)
 	If Not @error And BitAND(WinGetState($hCtrl), 2) Then
 		Local $p = WinGetPos($hCtrl), $x, $y
 		If Not @error Then
-			If HolPos(ReiterAktiv("Kartei", $hWnd, $hCtrl) ? "Krankenblatt" : "Kartei", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "K")
-			If HolPos("Krankenblatt", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "L")
-			If HolPos(ReiterAktiv("ePA", $hWnd, $hCtrl) ? "ePAAbr" : "ePA", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "P")
+			If HolPos(ReiterAktiv("Kartei", $hWnd, $hCtrl) ? "Krankenblatt" : "Kartei", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "K", "Wechsel")
+			If HolPos("Krankenblatt", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "L", "Krankenblatt")
+			If HolPos(ReiterAktiv("ePA", $hWnd, $hCtrl) ? "ePAAbr" : "ePA", $x, $y) Then PosDazu($pos, $p[0] + $x, $p[1] + $y, "P", "ePAWechsel")
 		EndIf
 	EndIf
-	KnopfPos($pos, LetztePatKnopf($hWnd), "Z")
-	KnopfPos($pos, MOSuchfeld($hWnd), "Alt+G")
-	KnopfPos($pos, MenueKnopf($hWnd), "Leer")
+	KnopfPos($pos, LetztePatKnopf($hWnd), "Z", "LetztePatienten")
+	KnopfPos($pos, MOSuchfeld($hWnd), "Alt+G", "GeheZu")
+	KnopfPos($pos, MenueKnopf($hWnd), "Leer", "Menue")
 	Local $hGrid = KarteiListe($hWnd), $hx, $hy
-	If $hGrid And HochladenStelle($hGrid, $hx, $hy) = "" Then PosDazu($pos, $hx, $hy, "H")
+	If $hGrid And HochladenStelle($hGrid, $hx, $hy) = "" Then PosDazu($pos, $hx, $hy, "H", "Hochladen")
 	; U mitten auf die Kopfzeile der Karteikarte
 	Local $g = $hGrid ? WinGetPos($hGrid) : 0
 	If IsArray($g) Then
-		PosDazu($pos, $g[0] + Int($g[2] / 2), $g[1] + Int($KbKopfHoehe / 2), "U")
+		PosDazu($pos, $g[0] + Int($g[2] / 2), $g[1] + Int($KbKopfHoehe / 2), "U", "Unten")
 		; Strg+Umsch+G bzw. F unter den Spaltenkoepfen "Datum" und "Typ"
 		KarteiSuchPos($pos, $g, "Datum", "Gehe zu:", 2)
 		KarteiSuchPos($pos, $g, "Typ", "Suchen:", Int(Einst("Karteikarte", "TypAb", "98")))
@@ -1445,12 +1531,12 @@ Func AufrufPositionen($hWnd, ByRef $pos)
 		If Not @error Then $y = $p[1] + $p[3] + 12
 	EndIf
 	Local $rechts = $f[0] + $f[2] - 18, $unten = $f[1] + $f[3] - 18
-	RandSchild($pos, $rechts, $y, "Strg+Alt+T Termine kurz anzeigen")
-	RandSchild($pos, $rechts, $y, "Strg+Alt+M Metforminplan")
-	RandSchild($pos, $rechts, $y, "Strg+Alt+B, M BMI-Anzeige")
-	RandSchild($pos, $rechts, $y, "Strg+Alt+" & ChrW(220) & " Medikationsplan der markierten Zeile nach P:\BMP")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+T Termine kurz anzeigen", "Termine:Klick")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+M Metforminplan", "MetforminWahl")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+B, M BMI-Anzeige", "BMI")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+" & ChrW(220) & " Medikationsplan der markierten Zeile nach P:\BMP", "BMP:MO")
 	$y += 18
-	Local $skripte = ""
+	Local $skripte = "", $skripteNr = 0
 	If Not TextFokus() Then
 		For $i = 0 To UBound($gAufrufe) - 1
 			If $y > $unten Then ExitLoop
@@ -1458,27 +1544,29 @@ Func AufrufPositionen($hWnd, ByRef $pos)
 			Local $t = $gAufrufe[$i][0] & " " & AufrufKurz($gAufrufe[$i][3])
 			If $gAufrufe[$i][3] = "Skripte" Then
 				$skripte = $t
+				$skripteNr = $i
 			Else
-				RandSchild($pos, $rechts, $y, $t)
+				RandSchild($pos, $rechts, $y, $t, "Aufruf:" & $i)
 			EndIf
 		Next
 	EndIf
-	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
-	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
+	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer", "Explorer")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252), "Sprungmenue")
 	If $skripte <> "" Then
 		$y += 18
-		RandSchild($pos, $rechts, $y, $skripte)
+		RandSchild($pos, $rechts, $y, $skripte, "Aufruf:" & $skripteNr)
 	EndIf
 EndFunc
 
-; Schildchen $t mit dem rechten Rand bei $rechts, Mitte $y; $y danach eine Zeile tiefer
-Func RandSchild(ByRef $pos, $rechts, ByRef $y, $t)
+; Schildchen $t (Mausklick: $aufgabe) mit dem rechten Rand bei $rechts, Mitte $y; $y danach eine Zeile tiefer
+Func RandSchild(ByRef $pos, $rechts, ByRef $y, $t, $aufgabe)
 	Local $n = UBound($pos)
-	ReDim $pos[$n + 1][4]
+	ReDim $pos[$n + 1][5]
 	$pos[$n][0] = $rechts - SchildBreite($t)
 	$pos[$n][1] = $y
 	$pos[$n][2] = $t
 	$pos[$n][3] = -1
+	$pos[$n][4] = $aufgabe
 	$y += 18
 EndFunc
 
@@ -1536,21 +1624,22 @@ Func KarteiSuchPos(ByRef $pos, $g, $befehl, $titel, $dx)
 	For $i = 0 To UBound($gAufrufe) - 1
 		If $gAufrufe[$i][3] <> $befehl Then ContinueLoop
 		Local $n = UBound($pos)
-		ReDim $pos[$n + 1][4]
+		ReDim $pos[$n + 1][5]
 		$pos[$n][0] = $g[0] + $dx
 		$pos[$n][1] = $g[1] + $KbKopfHoehe + 16
 		$pos[$n][2] = $titel & @LF & $gAufrufe[$i][0]
 		$pos[$n][3] = -1
+		$pos[$n][4] = "Aufruf:" & $i
 		Return
 	Next
 EndFunc
 
 ; Schildchen mitten auf den sichtbaren Knopf $h
-Func KnopfPos(ByRef $pos, $h, $text)
+Func KnopfPos(ByRef $pos, $h, $text, $aufgabe)
 	If Not $h Or Not BitAND(WinGetState($h), 2) Then Return
 	Local $p = WinGetPos($h)
 	If @error Then Return
-	PosDazu($pos, $p[0] + Int($p[2] / 2), $p[1] + Int($p[3] / 2), $text)
+	PosDazu($pos, $p[0] + Int($p[2] / 2), $p[1] + Int($p[3] / 2), $text, $aufgabe)
 EndFunc
 
 ; wirkt der Befehl aus [Aufrufe] auch in der Tagesuebersicht (mit dem Patienten der markierten Zeile)?
@@ -1573,24 +1662,24 @@ Func TagesPositionen($hWnd, ByRef $pos)
 		For $i = 0 To UBound($gAufrufe) - 1
 			If $y > $unten Then ExitLoop
 			If Not TagesAufruf($gAufrufe[$i][3]) Or Not AufrufAnwendbar($gAufrufe[$i][3]) Then ContinueLoop
-			RandSchild($pos, $rechts, $y, $gAufrufe[$i][0] & " " & AufrufKurz($gAufrufe[$i][3]))
+			RandSchild($pos, $rechts, $y, $gAufrufe[$i][0] & " " & AufrufKurz($gAufrufe[$i][3]), "Aufruf:" & $i)
 		Next
-		If $y <= $unten And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
-		If $y <= $unten Then RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
+		If $y <= $unten And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer", "Explorer")
+		If $y <= $unten Then RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252), "Sprungmenue")
 	EndIf
 	Local $hOffen = ControlGetHandle($hWnd, "", "[CLASS:TAdvGlowButton; TEXT:Offene To-Dos]")
-	If Not @error Then KnopfPos($pos, $hOffen, "Alt+O")
+	If Not @error Then KnopfPos($pos, $hOffen, "Alt+O", "OffeneToDosKlick")
 	Opt("PixelCoordMode", 1)
 	If OffeneToDos($hWnd) Then
 		Local $mitte = MarkierteZeile($g)
-		If $mitte >= 0 Then PosDazu($pos, $g[0] + Int(Einst("Tagesuebersicht", "BereichX", $defBereichX)), $mitte, "A")
+		If $mitte >= 0 Then PosDazu($pos, $g[0] + Int(Einst("Tagesuebersicht", "BereichX", $defBereichX)), $mitte, "A", "Abhaken")
 	EndIf
 	Local $eintr, $akt, $mx, $h
 	If BereichSuchen($hWnd, $hGrid, $eintr, $akt, $mx, $h) <> "" Then Return
 	Local $n = UBound($eintr)
 	If $n < 2 Then Return
-	PosDazu($pos, $mx, $eintr[Mod($akt - 1 + $n, $n)] + Int($h / 2), "Alt+" & ChrW(0x2191))
-	PosDazu($pos, $mx, $eintr[Mod($akt + 1, $n)] + Int($h / 2), "Alt+" & ChrW(0x2193))
+	PosDazu($pos, $mx, $eintr[Mod($akt - 1 + $n, $n)] + Int($h / 2), "Alt+" & ChrW(0x2191), "BereichHoch")
+	PosDazu($pos, $mx, $eintr[Mod($akt + 1, $n)] + Int($h / 2), "Alt+" & ChrW(0x2193), "BereichRunter")
 EndFunc
 
 ; haengt Bildschirmpunkte (linker Rand der Filterliste, Mitte des Filters) aller sichtbaren Filter an
@@ -1607,7 +1696,7 @@ Func FilterPositionen($hWnd, ByRef $pos)
 		Local $mitten = FilterUntenReiter($hWnd, $uy)
 		If Not IsArray($mitten) Then Return 0
 		For $i = 0 To UBound($mitten) - 1
-			PosDazu($pos, $mitten[$i], $uy, NummerText($i))
+			PosDazu($pos, $mitten[$i], $uy, NummerText($i), "Filter:" & $i)
 		Next
 		Return UBound($mitten)
 	EndIf
@@ -1635,11 +1724,12 @@ Func FilterPositionen($hWnd, ByRef $pos)
 		ElseIf $h <> $hListe Or $y > $unten Then
 			ExitLoop
 		EndIf
-		ReDim $pos[$m + $n + 1][4]
+		ReDim $pos[$m + $n + 1][5]
 		$pos[$m + $n][0] = $links
 		$pos[$m + $n][1] = $y
 		$pos[$m + $n][2] = NummerText($n)
 		$pos[$m + $n][3] = -1
+		$pos[$m + $n][4] = "Filter:" & $n
 		$n += 1
 	WEnd
 	Return $n
@@ -1666,6 +1756,7 @@ Func Ausfuehren($aufgabe)
 	If $aufgabe = "Menue" Then Return Menue()
 	If $aufgabe = "Unten" Then Return Unten()
 	If $aufgabe = "Termine" Then Return Termine()
+	If $aufgabe = "Termine:Klick" Then Return Termine(True)
 	If $aufgabe = "Hilfe" Then Return Hilfe()
 	If $aufgabe = "Explorer" Then Return Explorer()
 	; Aufruf von aussen (MOReiter.exe Labor), die Taste ist Strg+O
@@ -1819,12 +1910,14 @@ Func EditorPositionen($hWnd, ByRef $pos)
 	If @error Then Return
 	Local $x = ($p[0] > $f[0] + 8 ? $p[0] : $f[0] + 8) + 2, $y = $p[1] + Int($p[3] / 2)
 	Local $t[3] = ["Alt+D Datei", "F2 Speichern und Schlie" & ChrW(223) & "en", "Strg+Umsch+S Speichern unter"]
-	ReDim $pos[3][4]
+	Local $a[3] = ["Datei", "Speichern", "SpeichernUnter"]
+	ReDim $pos[3][5]
 	For $i = 0 To 2
 		$pos[$i][0] = $x
 		$pos[$i][1] = $y + 20 * $i
 		$pos[$i][2] = $t[$i]
 		$pos[$i][3] = -1
+		$pos[$i][4] = "Editor:" & $a[$i]
 	Next
 EndFunc
 
@@ -2111,19 +2204,19 @@ EndFunc
 
 ; Strg+Alt-Einblendung im Medikamentenkatalog: Schildchen an den Knoepfen, am Kaestchen, am Suchfeld und oben in der Liste
 Func KatalogPositionen($hKat, ByRef $pos)
-	KnopfPos($pos, KatalogWirkCombo($hKat), "Alt+W")
-	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Favoriten"), "Alt+F")
-	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Alle"), "Alt+L")
-	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Meistgenutzt"), "Alt+M")
-	KnopfPos($pos, KatalogKnopf($hKat, "TmoButton", "Schlie" & ChrW(0xDF) & "en"), "Alt+S")
-	KnopfPos($pos, KatalogKaestchen($hKat), "Alt+R")
-	KnopfPos($pos, KatalogProdukte($hKat), "Alt+P")
+	KnopfPos($pos, KatalogWirkCombo($hKat), "Alt+W", "Katalog:Wirkstaerke")
+	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Favoriten"), "Alt+F", "Katalog:Favoriten")
+	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Alle"), "Alt+L", "Katalog:Alle")
+	KnopfPos($pos, KatalogKnopf($hKat, "TNewBitBtn", "Meistgenutzt"), "Alt+M", "Katalog:Meistgenutzt")
+	KnopfPos($pos, KatalogKnopf($hKat, "TmoButton", "Schlie" & ChrW(0xDF) & "en"), "Alt+S", "Katalog:Schliessen")
+	KnopfPos($pos, KatalogKaestchen($hKat), "Alt+R", "Katalog:Rabattiert")
+	KnopfPos($pos, KatalogProdukte($hKat), "Alt+P", "Katalog:Produkte")
 	Local $h = ControlGetHandle($hKat, "", "[CLASS:TAlnumEdit; INSTANCE:1]")
-	If Not @error Then KnopfPos($pos, $h, "Strg+F")
+	If Not @error Then KnopfPos($pos, $h, "Strg+F", "Katalog:Suchen")
 	$h = KatalogListe($hKat)
 	Local $p = $h ? WinGetPos($h) : 0
 	; unter den Spaltenkoepfen, auf dem ersten Eintrag
-	If IsArray($p) Then PosDazu($pos, $p[0] + Int($p[2] / 2), $p[1] + 36, "Alt+Umsch+M")
+	If IsArray($p) Then PosDazu($pos, $p[0] + Int($p[2] / 2), $p[1] + 36, "Alt+Umsch+M", "Katalog:Erster")
 EndFunc
 
 ; 26.11.26: Tasten im Medikamentenkatalog: Favoriten, Alle, Meistgenutzt (Knoepfe oben), Rabattiert (Kaestchen "nur
@@ -2617,7 +2710,7 @@ Func BriefPositionen($hWnd, ByRef $pos)
 			["Abbrechen", "Esc"]]
 	Local $x, $y
 	For $i = 0 To UBound($tasten) - 1
-		If BriefZiel($hWnd, $tasten[$i][0], $x, $y) Then PosDazu($pos, $x, $y, $tasten[$i][1])
+		If BriefZiel($hWnd, $tasten[$i][0], $x, $y) Then PosDazu($pos, $x, $y, $tasten[$i][1], "Brief:" & $tasten[$i][0])
 	Next
 EndFunc
 
@@ -7379,18 +7472,23 @@ EndFunc
 ; ", PID <Pat_id>," im Namen (sonst wie Alt+M/Alt+P aus dem Ordner); ob eine solche markiert ist, prueft erst
 ; FremdAufruf (die Auswahl per COM zu lesen dauert fuer den Hook zu lange). Nicht im FreeCommander (Strg+M =
 ; Mehrfaches Umbenennen); Strg+P ist der Befehl unter [Aufrufe] Strg+P (Vorgabe Laufzettel oeffnen/erstellen)
+; 31.12.26: ebenso Strg+O (Onlinebefunde; auch im FreeCommander) und im Explorer Strg+I (FreeCommander; dort selbst ist Strg+I
+; die Miniaturansicht), s. FremdStrgFrei; Strg+Alt+D im FreeCommander auch ohne Patientenordner (Patient der markierten Datei)
 Func FremdTaste($vk)
 	If _WinAPI_GetForegroundWindow() <> $gFremdHwnd Then Return ""
-	If $gFremdOrt = "Explorer" And ($vk = 0x4D Or $vk = 0x50) And StrgAllein() And Not Gedrueckt(0x10) Then
+	If FremdStrgFrei($vk) And StrgAllein() And Not Gedrueckt(0x10) Then
 		Local $ziel = "MO"
-		If $vk = 0x50 Then
+		If $vk <> 0x4D Then
 			$ziel = FremdStrgAufrufNr($vk)
 			If $ziel < 0 Then Return ""
 		EndIf
 		If TextFokus() Then Return ""
 		Return "Fremd:Datei:" & $ziel
 	EndIf
-	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then Return ""
+	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then
+		If $gFremdOrt = "FC" And $vk = 0x44 And StrgAlt() And Not Gedrueckt(0x10) Then Return "Fremd:Datei:Explorer"
+		Return ""
+	EndIf
 	If Gedrueckt(0x5B) Or Gedrueckt(0x5C) Then Return ""
 	Local $umsch = Gedrueckt(0x10)
 	If StrgAlt() Then
@@ -7412,9 +7510,17 @@ Func FremdTaste($vk)
 	Return "Fremd:" & $was
 EndFunc
 
+; 31.12.26: wirkt Strg+Buchstabe $vk im jetzigen fremden Fenster in jedem Ordner? O ueberall, M, P, I nur im Explorer
+; (im FreeCommander sind Strg+M und Strg+I selbst belegt)
+; Aufruf in: FremdTaste, FremdPositionen
+Func FremdStrgFrei($vk)
+	If $vk = 0x4F Then Return $gFremdOrt <> ""
+	Return $gFremdOrt = "Explorer" And ($vk = 0x4D Or $vk = 0x50 Or $vk = 0x49)
+EndFunc
+
 ; 10.12.26: Nummer in $gAufrufe zu Strg+Buchstabe (ohne Umsch) mit einer Befehlszeile {pat} o.ae. (AufrufArt
 ; "Programm"), -1 ohne
-; Aufruf in: FremdTaste
+; Aufruf in: FremdTaste, FremdPositionen
 Func FremdStrgAufrufNr($vk)
 	For $i = 0 To UBound($gAufrufe) - 1
 		If $gAufrufe[$i][1] = $vk And Not $gAufrufe[$i][2] And AufrufArt($gAufrufe[$i][3]) = "Programm" Then Return $i
@@ -7422,11 +7528,11 @@ Func FremdStrgAufrufNr($vk)
 	Return -1
 EndFunc
 
-; 10.12.26: Pat_id aus den im Explorer-Fenster markierten Dateien (Name mit ", PID <Pat_id>,"), 0 ohne;
+; 10.12.26: Pat_id aus den im Explorer-Fenster (31.12.26: bzw. bei $ort = "FC" im FreeCommander) markierten Dateien (Name mit ", PID <Pat_id>,"), 0 ohne;
 ; @error = 1, wenn die markierten Dateien zu verschiedenen Patienten gehoeren
 ; Aufruf in: FremdAufruf
-Func ExplorerAuswahlPid()
-	Local $dateien = BmpExplorerAuswahl(), $pid = 0
+Func AuswahlPid($ort)
+	Local $dateien = ($ort = "FC") ? BmpFCAuswahl() : BmpExplorerAuswahl(), $pid = 0
 	If @error Then Return 0
 	For $d In $dateien
 		Local $m = StringRegExp(StringRegExpReplace($d, "^.*\\", ""), "(?i), ?PID (\d{1,9})\b", 1)
@@ -7543,7 +7649,7 @@ EndFunc
 Func FremdAufruf($was)
 	Local $h = _WinAPI_GetForegroundWindow(), $datei = (StringLeft($was, 6) = "Datei:")
 	If $datei Then $was = StringTrimLeft($was, 6)
-	If Not ModifierLos() Then Return Meldung(($datei ? "Strg" : "Alt") & " bitte loslassen")
+	If Not ModifierLos() Then Return Meldung(($datei ? "Strg und Alt" : "Alt") & " bitte loslassen")
 	If $h <> $gFremdHwnd Or $gFremdOrt = "" Then Return False
 	Local $ort = $gFremdOrt
 	FremdErmitteln($h, $ort)
@@ -7551,8 +7657,13 @@ Func FremdAufruf($was)
 	; 10.12.26: Patient der markierten Datei nur fuer diesen Aufruf, nicht in $gFremdPid (sonst fingen die
 	; Alt-Tasten in diesem Ordner bis zum naechsten Titelwechsel ab)
 	If $datei Then
-		Local $dpid = ExplorerAuswahlPid()
-		If @error Then Return Meldung("Die markierten Dateien geh" & ChrW(246) & "ren zu verschiedenen Patienten (PID)")
+		; im FreeCommander nur ohne Patientenordner: die Auswahl geht dort ueber die Zwischenablage und dauert laenger
+		Local $dpid = 0, $dfehler = 0
+		If $ort <> "FC" Or ($pid = 0 And $name = "") Then
+			$dpid = AuswahlPid($ort)
+			$dfehler = @error
+		EndIf
+		If $dfehler Then Return Meldung("Die markierten Dateien geh" & ChrW(246) & "ren zu verschiedenen Patienten (PID)")
 		If $dpid Then
 			$pid = $dpid
 			$name = ""
@@ -7795,13 +7906,26 @@ Func SprungDazu(ByRef $e, ByRef $belegt, $bu, $text, $taste, $aufgabe)
 EndFunc
 
 ; 6.12.26: Schildchen am rechten Rand des FreeCommander-/Explorer-Fensters mit erkanntem Patienten (Strg+Alt halten)
+; 31.12.26: ohne Patientenordner die Tasten, die mit dem Patienten der markierten Datei wirken
 Func FremdPositionen($hWnd, ByRef $pos)
-	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then Return
 	Local $f = WinGetPos($hWnd)
 	If @error Then Return
 	Local $rechts = $f[0] + $f[2] - 18, $y = $f[1] + 120, $unten = $f[1] + $f[3] - 18
-	If $gFremdAuswahl Then RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei")
-	RandSchild($pos, $rechts, $y, "Alt+M Medical Office")
+	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then
+		RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei ("", PID <Nummer>,"")", "")
+		If FremdStrgFrei(0x4D) Then RandSchild($pos, $rechts, $y, "Strg+M Medical Office", "Fremd:Datei:MO")
+		For $i = 0 To UBound($gAufrufe) - 1
+			If $y > $unten Then ExitLoop
+			If Not FremdStrgFrei($gAufrufe[$i][1]) Or FremdStrgAufrufNr($gAufrufe[$i][1]) <> $i Then ContinueLoop
+			If Not AufrufAnwendbar($gAufrufe[$i][3]) Then ContinueLoop
+			RandSchild($pos, $rechts, $y, $gAufrufe[$i][0] & " " & AufrufKurz($gAufrufe[$i][3]), "Fremd:Datei:" & $i)
+		Next
+		If $gFremdOrt = "FC" And FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then _
+				RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer", "Fremd:Datei:Explorer")
+		Return
+	EndIf
+	If $gFremdAuswahl Then RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei", "")
+	RandSchild($pos, $rechts, $y, (FremdStrgFrei(0x4D) ? "Strg+M, " : "") & "Alt+M Medical Office", "Fremd:MO")
 	For $i = 0 To UBound($gAufrufe) - 1
 		If $y > $unten Then ExitLoop
 		Local $b = $gAufrufe[$i][3]
@@ -7809,11 +7933,12 @@ Func FremdPositionen($hWnd, ByRef $pos)
 		; nur Tasten, die hier auch wirken (FremdAufrufNr findet zu ihnen diesen Eintrag)
 		Local $umsch = (AufrufArt($b) = "Portal" Or $gAufrufe[$i][2])
 		If FremdAufrufNr($gAufrufe[$i][1], $umsch) <> $i Then ContinueLoop
-		RandSchild($pos, $rechts, $y, FremdTasteName($i) & " " & AufrufKurz($b) & (DoppelBar("Aufruf:" & $i) ? " (2x: herunterladen)" : ""))
+		Local $strg = (FremdStrgFrei($gAufrufe[$i][1]) And FremdStrgAufrufNr($gAufrufe[$i][1]) = $i) ? $gAufrufe[$i][0] & ", " : ""
+		RandSchild($pos, $rechts, $y, $strg & FremdTasteName($i) & " " & AufrufKurz($b) & (DoppelBar("Aufruf:" & $i) ? " (2x: herunterladen)" : ""), "Fremd:" & $i)
 	Next
 	$y += 18
-	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer")
-	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252))
+	If FileExists(Einst("Dokumente", "Dok", "p:\dok")) Then RandSchild($pos, $rechts, $y, "Strg+Alt+D Explorer", "Fremd:Explorer")
+	RandSchild($pos, $rechts, $y, "Strg+Alt+J Sprungmen" & ChrW(252), "Fremd:Menue")
 EndFunc
 
 Func Portal($s)
@@ -9335,7 +9460,9 @@ EndFunc
 ; Strg+Alt+T: Medical Office nach vorn, F6 und Alt+T, bis T oder Strg/Alt losgelassen wird; dann F6
 ; und zurueck ins vorige Fenster. Die Tasten werden mit $Kennung eingespeist, nachdem Strg und Alt als
 ; losgelassen gemeldet sind, damit nicht Strg+Alt+F6 ankommt.
-Func Termine()
+; 31.12.26: $klick = Mausklick auf das Schildchen (keine gehaltene Taste): zeigen, bis eine Taste oder Maustaste gedrueckt wird,
+; hoechstens [Termine] KlickDauer= ms
+Func Termine($klick = False)
 	Local $hVorher = _WinAPI_GetForegroundWindow()
 	Local $hWnd = MOZentrale()
 	If @error Then Return MOStarten()
@@ -9348,6 +9475,17 @@ Func Termine()
 	TasteEinspeisen(0x75, False) ; F6
 	Sleep($ms)
 	TasteEinspeisen(0x54, True) ; Alt+T
+	If $klick Then
+		; erst die eigenen eingespeisten Tasten durch den Hook lassen
+		Sleep(100)
+		Local $t0 = TimerInit(), $dauer = Int(Einst("Termine", "KlickDauer", "5000"))
+		While TimerDiff($t0) < $dauer And TimerDiff($gTasteZeit) > TimerDiff($t0) And Not (Gedrueckt(1) Or Gedrueckt(2))
+			Sleep(20)
+		WEnd
+		While Gedrueckt(1) Or Gedrueckt(2)
+			Sleep(20)
+		WEnd
+	EndIf
 	; T gilt als gehalten, solange der Hook kein Loslassen gesehen hat; die automatische Wiederholung
 	; frischt $gGehaltenZeit auf, ohne sie (verschluckte Loslassen bei Fernsteuerung) nach 1 s Schluss
 	While StrgAlt() And $gGehalten = 0x54 And TimerDiff($gGehaltenZeit) < 1000

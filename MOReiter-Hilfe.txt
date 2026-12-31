@@ -21,10 +21,17 @@ unter den Spalten "Datum" und "Typ" auch "Gehe zu:" Strg+Umsch+G und "Suchen:" S
 stehen untereinander Strg+Alt+T (Termine kurz anzeigen), Strg+Alt+M (Metforminplan), Strg+Alt+B, M (BMI) und Strg+Alt+Ü (Medikationsplan), nach einer Leerzeile die
 Aufrufe externer Programme aus [Aufrufe] (Strg+P Laufzettel usw.), Strg+Alt+D (Explorer), Strg+Alt+J (Sprungmenü) und
 nach einer weiteren Leerzeile Strg+Umsch+T (Benutzerskripte einrichten). Im FreeCommander und im Explorer mit einem
-Patientenordner stehen dort die Alt-Tasten (s. ZUSATZFUNKTIONEN, Sprungtasten). Die Aufrufe fehlen,
+Patientenordner stehen dort die Alt-Tasten (s. ZUSATZFUNKTIONEN, Sprungtasten), in anderen Ordnern die Tasten für den
+Patienten der markierten Datei. Die Aufrufe fehlen,
 solange der Cursor in einem Eingabefeld steht, sonst einzeln bei einem fehlenden Programm oder einem Portal ohne Url=;
 Strg+Alt+D fehlt, wenn der Ordner der Patientendokumente nicht erreichbar ist. Ob ein Patient geöffnet ist, wird dabei
 nicht geprüft.
+Ein Mausklick auf ein Schildchen löst dessen Aktion aus, als wäre die Taste gedrückt worden; Strg+Alt darf dabei gehalten
+bleiben, sollte danach aber losgelassen werden. Bei den Zuckerportalen zeigt ein Klick die Kurven, ein Doppelklick lädt
+auch herunter (wie zweimal tippen). Nach dem Klick auf "Metforminplan" wählt P bzw. K auf der Tastatur; die Termine
+stehen nach dem Klick bis zur nächsten Taste bzw. zum nächsten Mausklick, höchstens 5 s ([Termine] KlickDauer=).
+Im Patientenlaufzettel (Firefox) zeigt der Laufzettel selbst die Schildchen und eine Liste seiner Tasten, ebenfalls
+anklickbar und auch mit zweimal Strg+Alt antippen (Laufzettel, die mit Dateilese ab 31.12.26 erstellt sind).
 
 
 REITER (ANWENDERANSICHT) UND HAUPTFENSTER
@@ -268,9 +275,11 @@ Alt-Tasten ihre gewohnte Bedeutung (Explorer: Alt+D Adresszeile, Alt+P Vorschau;
 Im Windows-Explorer (nicht im FreeCommander, dort ist Strg+M "Mehrfaches Umbenennen") in jedem Ordner:
 Strg+M öffnet den Patienten der markierten Datei mit ", PID <Pat_id>," im Namen (z.B. die Arztbriefe von
 Dateilese) in Medical Office, Strg+P öffnet seinen Patientenlaufzettel (bzw. erstellt ihn; der Befehl unter
-[Aufrufe] Strg+P). Ohne eine solche Datei gilt der Patient des Ordners wie bei Alt+M/Alt+P, sonst meldet
+[Aufrufe] Strg+P), Strg+O zeigt seine Onlinebefunde, Strg+I öffnet den FreeCommander mit seinem Ordner.
+Im FreeCommander ebenso in jedem Ordner Strg+O (Onlinebefunde) und Strg+Alt+D (Explorer); Strg+M und Strg+I sind
+dort selbst belegt (Mehrfaches Umbenennen, Miniaturansicht). Ohne eine solche Datei gilt der Patient des Ordners wie bei Alt+M/Alt+P, sonst meldet
 MOReiter "Keine Datei mit , PID <Nummer>, im Namen markiert". Mehrere markierte Dateien müssen zum selben
-Patienten gehören. Im Umbenennen, in der Adresszeile und im Suchfeld bleiben Strg+M und Strg+P wie gewohnt.
+Patienten gehören. Im Umbenennen, in der Adresszeile und im Suchfeld bleiben Strg+M, P, O und I wie gewohnt.
 Den ganzen Pfad liest MOReiter aus dem Fenstertitel des FreeCommanders; dafür stellt es dort (solange kein
 FreeCommander läuft) [Form] MainWindowTitle=[path] statt [folder] ein ([Dokumente] FCPfadTitel=0: nicht).
 In der Laborliste ("Pathologische Laborwerte" von Dateilese): m, v, Leertaste Medical Office, p, Enter
@@ -579,6 +588,7 @@ gilt der eingebaute Wert. Alle drei haben denselben Aufbau; Kalibrieren schreibt
                                  nächsten Lücke innerhalb von 12 Pixeln)
               TypSeiten=300      Strg+Umsch+F ohne Datenbank: höchstens so viele Seiten
 [Termine]     Warten=200         ms zwischen F6 und Alt+T
+              KlickDauer=5000    nach Mausklick auf das Schildchen: so viele ms stehen die Termine höchstens
 [Labor]       Url=...            Adresse der Patientensuche; ohne sie ist der Laborabruf abgeschaltet
               Titel=Onlinebefunde   Seitentitel des Portals
               Kennung=...        Benutzerkennung, falls Firefox sie nicht selbst einträgt
