@@ -276,8 +276,9 @@ Im Windows-Explorer (nicht im FreeCommander, dort ist Strg+M "Mehrfaches Umbenen
 Strg+M öffnet den Patienten der markierten Datei mit ", PID <Pat_id>," im Namen (z.B. die Arztbriefe von
 Dateilese) in Medical Office, Strg+P öffnet seinen Patientenlaufzettel (bzw. erstellt ihn; der Befehl unter
 [Aufrufe] Strg+P), Strg+O zeigt seine Onlinebefunde, Strg+I öffnet den FreeCommander mit seinem Ordner.
-Im FreeCommander ebenso in jedem Ordner Strg+O (Onlinebefunde) und Strg+Alt+D (Explorer); Strg+M und Strg+I sind
-dort selbst belegt (Mehrfaches Umbenennen, Miniaturansicht). Ohne eine solche Datei gilt der Patient des Ordners wie bei Alt+M/Alt+P, sonst meldet
+Im FreeCommander ebenso in jedem Ordner Strg+Alt+M (Medical Office), Strg+P (Laufzettel), Strg+O (Onlinebefunde)
+und Strg+Alt+D (Explorer); Strg+M, Strg+I und Strg+V sind dort selbst belegt (Mehrfaches Umbenennen,
+Miniaturansicht, Einfügen). Ohne eine solche Datei gilt der Patient des Ordners wie bei Alt+M/Alt+P, sonst meldet
 MOReiter "Keine Datei mit , PID <Nummer>, im Namen markiert". Mehrere markierte Dateien müssen zum selben
 Patienten gehören. Im Umbenennen, in der Adresszeile und im Suchfeld bleiben Strg+M, P, O und I wie gewohnt.
 Den ganzen Pfad liest MOReiter aus dem Fenstertitel des FreeCommanders; dafür stellt es dort (solange kein

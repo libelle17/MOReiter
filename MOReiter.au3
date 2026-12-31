@@ -7474,6 +7474,7 @@ EndFunc
 ; Mehrfaches Umbenennen); Strg+P ist der Befehl unter [Aufrufe] Strg+P (Vorgabe Laufzettel oeffnen/erstellen)
 ; 31.12.26: ebenso Strg+O (Onlinebefunde; auch im FreeCommander) und im Explorer Strg+I (FreeCommander; dort selbst ist Strg+I
 ; die Miniaturansicht), s. FremdStrgFrei; Strg+Alt+D im FreeCommander auch ohne Patientenordner (Patient der markierten Datei)
+; 31.12.26: im FreeCommander auch Strg+P (Laufzettel) und Strg+Alt+M (Medical Office, statt Strg+M); Strg+V bleibt dort Einfuegen
 Func FremdTaste($vk)
 	If _WinAPI_GetForegroundWindow() <> $gFremdHwnd Then Return ""
 	If FremdStrgFrei($vk) And StrgAllein() And Not Gedrueckt(0x10) Then
@@ -7486,7 +7487,8 @@ Func FremdTaste($vk)
 		Return "Fremd:Datei:" & $ziel
 	EndIf
 	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then
-		If $gFremdOrt = "FC" And $vk = 0x44 And StrgAlt() And Not Gedrueckt(0x10) Then Return "Fremd:Datei:Explorer"
+		If $gFremdOrt = "FC" And ($vk = 0x44 Or $vk = 0x4D) And StrgAlt() And Not Gedrueckt(0x10) Then _
+				Return ($vk = 0x44) ? "Fremd:Datei:Explorer" : "Fremd:Datei:MO"
 		Return ""
 	EndIf
 	If Gedrueckt(0x5B) Or Gedrueckt(0x5C) Then Return ""
@@ -7495,6 +7497,7 @@ Func FremdTaste($vk)
 		If $umsch Then Return ""
 		If $vk = 0x44 Then Return "Fremd:Explorer"
 		If $vk = 0x4A Then Return "Fremd:Menue"
+		If $vk = 0x4D And $gFremdOrt = "FC" Then Return "Fremd:MO"
 		Return ""
 	EndIf
 	If Not AltAllein() Then Return ""
@@ -7510,12 +7513,12 @@ Func FremdTaste($vk)
 	Return "Fremd:" & $was
 EndFunc
 
-; 31.12.26: wirkt Strg+Buchstabe $vk im jetzigen fremden Fenster in jedem Ordner? O ueberall, M, P, I nur im Explorer
+; 31.12.26: wirkt Strg+Buchstabe $vk im jetzigen fremden Fenster in jedem Ordner? O, P ueberall, M, I nur im Explorer
 ; (im FreeCommander sind Strg+M und Strg+I selbst belegt)
 ; Aufruf in: FremdTaste, FremdPositionen
 Func FremdStrgFrei($vk)
-	If $vk = 0x4F Then Return $gFremdOrt <> ""
-	Return $gFremdOrt = "Explorer" And ($vk = 0x4D Or $vk = 0x50 Or $vk = 0x49)
+	If $vk = 0x4F Or $vk = 0x50 Then Return $gFremdOrt <> ""
+	Return $gFremdOrt = "Explorer" And ($vk = 0x4D Or $vk = 0x49)
 EndFunc
 
 ; 10.12.26: Nummer in $gAufrufe zu Strg+Buchstabe (ohne Umsch) mit einer Befehlszeile {pat} o.ae. (AufrufArt
@@ -7646,7 +7649,15 @@ EndFunc
 ; Ablage der Downloads aus der ersten markierten Datei "Nachname, Vorname, TT.MM.JJJJ, ..." (so benennt MOReiter die
 ; Berichte), Name und Geburtsdatum zur Pat_id aus Medical Office; dann FremdAusfuehren
 ; 10.12.26: "Datei:..." (Strg+M/Strg+P im Explorer): zuerst die markierte Datei mit ", PID <Pat_id>,", sonst wie oben
+; 31.12.26: Fehlschlaege kommen auch ins Protokoll ([Aufrufe] Protokoll=1)
 Func FremdAufruf($was)
+	Local $erg = FremdAufrufen($was)
+	If Not $erg And $gAufrufProtokoll Then Protokoll("Fremd:" & $was & " (" & $gFremdOrt & ") nicht ausgefuehrt: " & (($gMeldung = "") ? "ohne Meldung" : $gMeldung))
+	Return $erg
+EndFunc
+
+; Aufruf in: FremdAufruf
+Func FremdAufrufen($was)
 	Local $h = _WinAPI_GetForegroundWindow(), $datei = (StringLeft($was, 6) = "Datei:")
 	If $datei Then $was = StringTrimLeft($was, 6)
 	If Not ModifierLos() Then Return Meldung(($datei ? "Strg und Alt" : "Alt") & " bitte loslassen")
@@ -7913,7 +7924,7 @@ Func FremdPositionen($hWnd, ByRef $pos)
 	Local $rechts = $f[0] + $f[2] - 18, $y = $f[1] + 120, $unten = $f[1] + $f[3] - 18
 	If $gFremdPid = 0 And $gFremdName = "" And Not $gFremdAuswahl Then
 		RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei ("", PID <Nummer>,"")", "")
-		If FremdStrgFrei(0x4D) Then RandSchild($pos, $rechts, $y, "Strg+M Medical Office", "Fremd:Datei:MO")
+		RandSchild($pos, $rechts, $y, (FremdStrgFrei(0x4D) ? "Strg+M" : "Strg+Alt+M") & " Medical Office", "Fremd:Datei:MO")
 		For $i = 0 To UBound($gAufrufe) - 1
 			If $y > $unten Then ExitLoop
 			If Not FremdStrgFrei($gAufrufe[$i][1]) Or FremdStrgAufrufNr($gAufrufe[$i][1]) <> $i Then ContinueLoop
@@ -7925,7 +7936,7 @@ Func FremdPositionen($hWnd, ByRef $pos)
 		Return
 	EndIf
 	If $gFremdAuswahl Then RandSchild($pos, $rechts, $y, "Patient aus der markierten Datei", "")
-	RandSchild($pos, $rechts, $y, (FremdStrgFrei(0x4D) ? "Strg+M, " : "") & "Alt+M Medical Office", "Fremd:MO")
+	RandSchild($pos, $rechts, $y, (FremdStrgFrei(0x4D) ? "Strg+M, " : "Strg+Alt+M, ") & "Alt+M Medical Office", "Fremd:MO")
 	For $i = 0 To UBound($gAufrufe) - 1
 		If $y > $unten Then ExitLoop
 		Local $b = $gAufrufe[$i][3]
@@ -12592,27 +12603,43 @@ EndFunc
 
 ; im FreeCommander markierte Dateien (Alt+Einfg: Pfad und Name in die Zwischenablage, je Zeile eine); die Zwischenablage
 ; kommt danach zurueck; @error, wenn keine
+; 31.12.26: kommt damit keine Datei (gemeldet fuer die linke Seite), ein zweiter Versuch mit Strg+C (Dateiliste in der
+; Zwischenablage, ClipGet liefert deren Pfade); was herauskam, steht ohne Dateinamen im Protokoll ([Aufrufe] Protokoll=1)
 Func BmpFCAuswahl()
-	Local $erg[0], $alt = AblageSichern(), $altOk = Not @error
-	ClipPut("")
-	; Alt+Einfg als eigene Eingabe (am Hook vorbei), Einfg mit KEYEVENTF_EXTENDEDKEY (sonst Ziffernblock-0)
-	DllCall("user32.dll", "none", "keybd_event", "byte", 0xA4, "byte", 0x38, "dword", 0, "ulong_ptr", $Kennung)
-	DllCall("user32.dll", "none", "keybd_event", "byte", 0x2D, "byte", 0x52, "dword", 1, "ulong_ptr", $Kennung)
-	DllCall("user32.dll", "none", "keybd_event", "byte", 0x2D, "byte", 0x52, "dword", 3, "ulong_ptr", $Kennung)
-	DllCall("user32.dll", "none", "keybd_event", "byte", 0xA4, "byte", 0x38, "dword", 2, "ulong_ptr", $Kennung)
-	Local $t = TimerInit(), $s = ""
-	While TimerDiff($t) < 2000
-		Sleep(50)
-		$s = ClipGet()
-		If $s <> "" Then ExitLoop
-	WEnd
-	If $altOk Then AblageZurueck($alt)
-	For $zl In StringSplit(StringStripCR($s), @LF, 2)
-		Local $d = StringStripWS($zl, 3)
-		If $d = "" Or Not FileExists($d) Or StringInStr(FileGetAttrib($d), "D") Then ContinueLoop
-		ReDim $erg[UBound($erg) + 1]
-		$erg[UBound($erg) - 1] = $d
+	Local $erg[0], $alt = AblageSichern(), $altOk = Not @error, $prot = ""
+	For $versuch = 1 To 2
+		ClipPut("")
+		If $versuch = 1 Then
+			; Alt+Einfg als eigene Eingabe (am Hook vorbei), Einfg mit KEYEVENTF_EXTENDEDKEY (sonst Ziffernblock-0)
+			DllCall("user32.dll", "none", "keybd_event", "byte", 0xA4, "byte", 0x38, "dword", 0, "ulong_ptr", $Kennung)
+			DllCall("user32.dll", "none", "keybd_event", "byte", 0x2D, "byte", 0x52, "dword", 1, "ulong_ptr", $Kennung)
+			DllCall("user32.dll", "none", "keybd_event", "byte", 0x2D, "byte", 0x52, "dword", 3, "ulong_ptr", $Kennung)
+			DllCall("user32.dll", "none", "keybd_event", "byte", 0xA4, "byte", 0x38, "dword", 2, "ulong_ptr", $Kennung)
+		Else
+			TasteEinspeisen(0x43, False, True) ; Strg+C
+		EndIf
+		Local $t = TimerInit(), $s = "", $zeilen = 0
+		While TimerDiff($t) < 1500
+			Sleep(50)
+			$s = ClipGet()
+			If $s <> "" Then ExitLoop
+		WEnd
+		For $zl In StringSplit(StringStripCR($s), @LF, 2)
+			Local $d = StringStripWS($zl, 3)
+			If $d = "" Then ContinueLoop
+			$zeilen += 1
+			If Not FileExists($d) Or StringInStr(FileGetAttrib($d), "D") Then ContinueLoop
+			ReDim $erg[UBound($erg) + 1]
+			$erg[UBound($erg) - 1] = $d
+		Next
+		$prot &= (($versuch = 1) ? "Alt+Einfg" : "; Strg+C") & " " & $zeilen & " Zeilen, " & UBound($erg) & " Dateien nach " & Round(TimerDiff($t)) & " ms"
+		If UBound($erg) Then ExitLoop
 	Next
+	If $altOk Then AblageZurueck($alt)
+	If $gAufrufProtokoll Then
+		TextFokus()
+		Protokoll("FreeCommander, Markierung: " & $prot & "; " & $gFokusInfo)
+	EndIf
 	If UBound($erg) = 0 Then Return SetError(1, 0, $erg)
 	Return $erg
 EndFunc
