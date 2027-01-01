@@ -1,0 +1,9 @@
+# Zeilenenden unabhaengig von core.autocrlf: im Repo immer LF, auf der Platte je nach Dateityp.
+# Ohne diese Datei zeigt git unter Linux nach einem Commit/Status unter Windows ganze Dateien als geaendert.
+* text=auto
+*.au3 text eol=crlf
+*.bat text eol=crlf
+*.ini text eol=crlf
+*.txt text eol=crlf
+*.sh text eol=lf
+*.ico binary
