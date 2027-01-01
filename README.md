@@ -137,6 +137,9 @@ Für Praxen, die die Daten von Medical Office laufend mit Dateilese in eine eige
 - nur wer selbst aus dem Quelltext kompiliert (s. Einrichten, Weg B): Internet beim ersten Kompilieren; fehlt
   AutoIt3, lädt `Kompilieren.bat` die portable Fassung von www.autoitscript.com in den Unterordner `AutoIt3`
   (ohne Installation, ohne Administratorrechte)
+- kein weiteres Repository: Zum Kompilieren und für die Stufen 1–5 genügt dieses hier; die Adresse `vb6wurzel` im
+  Kopf der Benutzerskripte (`@namespace`) ist nur eine Kennung. Stufe 6 braucht zusätzlich das Programm Dateilese
+  und dessen Datenbank quelle
 - ein beliebiger Browser für die Links „moreiter:…“ im Patientenlaufzettel (Stufe 6) und das Herunterladen
   von `pdftotext.exe`
 - **Firefox** für das Labor über das Online-Portal (Strg+O, Stufe 4), die Zuckerportale (Strg+L, D, G, Y, E und
